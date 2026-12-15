@@ -1,0 +1,82 @@
+export type {
+  AgentChatClient,
+  AgentChatsApi,
+  AgentChatTab,
+  AgentClient,
+  AgentEvent,
+  AgentModel,
+  AgentSessionSummary,
+  AgentState,
+  ChatImage,
+  ChatMessage,
+  ChatPart,
+} from "./common/agent";
+export type { Disposable } from "./common/disposable";
+export type { ExtensionInfo } from "./common/extension";
+export type {
+  DirectoryEntry,
+  FileChange,
+  FileStat,
+  FileSystem,
+  FileType,
+} from "./common/fs";
+export type {
+  BlockNode,
+  Layout,
+  LayoutNode,
+  OpenWidgetOptions,
+  Placement,
+  SplitNode,
+  ViewState,
+} from "./common/layout";
+export type { RiocomposerPaths } from "./common/paths";
+export type {
+  PromptDefinition,
+  PromptInfo,
+  PromptPlacement,
+  PromptVariable,
+} from "./common/prompt";
+export type {
+  ViewLayoutTemplate,
+  ViewOverride,
+  ViewPosition,
+  ViewsSettings,
+} from "./common/view";
+export {
+  type AgentChatPromptsApi,
+  type AgentPrompt,
+  type AgentPromptChip,
+  type AgentPromptsApi,
+  type AppInfo,
+  type ApprovalItem,
+  type ApprovalRequest,
+  type ApprovalsApi,
+  type DialogsApi,
+  defineUiExtension,
+  defineView,
+  defineWidget,
+  type HostChannel,
+  type LayoutApi,
+  type OverlayDefinition,
+  type OverlayProps,
+  type OverlaysApi,
+  type PickItem,
+  type PreviewFile,
+  type PromptsApi,
+  type PromptValues,
+  type ShellApi,
+  type StatusBarApi,
+  type StatusItemDefinition,
+  type StatusItemProps,
+  type StorageApi,
+  type UiContext,
+  type UiExtension,
+  type UiFileSystem,
+  type ViewDefinition,
+  type ViewInfo,
+  type ViewsApi,
+  type ViewToolbarItem,
+  type WidgetDefinition,
+  type WidgetProps,
+  type WidgetRegistryApi,
+} from "./ui";

@@ -1,0 +1,43 @@
+{
+  "name": "@riocomposer/core",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Core schema and types for riocomposer",
+  "keywords": [
+    "schema",
+    "types",
+    "validation",
+    "zod"
+  ],
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsup",
+    "test": "vitest run --passWithNoTests",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "lint:fix": "biome check . --write --unsafe",
+    "dev": "tsup --watch"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.0.3",
+    "tsup": "^8.5.1",
+    "typescript": "^5.9.3",
+    "vite": "^8.1.0",
+    "vitest": "^4.1.9"
+  },
+  "dependencies": {
+    "zod": "^4.3.6"
+  }
+}

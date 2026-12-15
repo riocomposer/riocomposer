@@ -9,14 +9,24 @@
     "typecheck": {
       "dependsOn": ["^build"]
     },
-    "lint": {},
+    "lint": {
+      "dependsOn": ["^lint"]
+    },
     "lint:fix": {
+      "dependsOn": ["^lint:fix"],
       "cache": false
     },
     "dev": {
       "dependsOn": ["^build"],
       "cache": false,
       "persistent": true
+    },
+    "test": {
+      "dependsOn": ["^build"]
+    },
+    "publish": {
+      "dependsOn": ["build", "typecheck", "lint"],
+      "cache": false
     }
   }
 }

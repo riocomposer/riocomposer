@@ -1,0 +1,51 @@
+@import "tailwindcss";
+@import "@riocomposer/ui/theme.css";
+@import "@riocomposer/ui/data-grid.css";
+
+@source "../../../../node_modules/@riocomposer/ui/dist";
+@source "../builtin-extensions";
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html,
+  body {
+    height: 100%;
+    width: 100%;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-family:
+      -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui,
+      sans-serif;
+  }
+
+  input,
+  textarea,
+  pre,
+  code,
+  .selectable {
+    user-select: text;
+  }
+
+  /* Tailwind's reset makes buttons look inert; anything clickable should say so. */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(
+        in oklch,
+        var(--muted-foreground) 50%,
+        transparent
+      )
+      transparent;
+  }
+}

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-const { spawn } = require("node:child_process");
-const path = require("node:path");
-const electronBinary = require("electron");
+import { spawn } from "node:child_process";
+import path from "node:path";
+import electronBinary from "electron";
 
-const appDir = path.join(__dirname, "..");
+const appDir = path.join(import.meta.dirname, "..");
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
 

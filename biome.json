@@ -1,13 +1,33 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.4.13/schema.json",
   "vcs": {
-    "enabled": true,
+    "enabled": false,
     "clientKind": "git",
-    "useIgnoreFile": true
+    "useIgnoreFile": false
   },
   "files": {
     "ignoreUnknown": false,
-    "includes": ["**", "!**/dist", "!**/out", "!**/node_modules", "!**/.turbo"]
+    "includes": [
+      "**",
+      "!**/build",
+      "!**/dist",
+      "!**/dist-cli",
+      "!**/node_modules",
+      "!**/.turbo",
+      "!**/coverage",
+      "!**/.next",
+      "!**/out",
+      "!**/.storybook/build",
+      "!**/storybook-static",
+      "!**/docker",
+      "!**/bruno",
+      "!**/.docusaurus",
+      "!**/.claude",
+      "!**/.claude-flow",
+      "!**/theme.css",
+      "!**/playwright-report",
+      "!**/test-results"
+    ]
   },
   "formatter": {
     "enabled": true,
@@ -18,14 +38,95 @@
     "enabled": true,
     "rules": {
       "recommended": true,
+      "suspicious": {
+        "noArrayIndexKey": "off",
+        "noExplicitAny": "off",
+        "noUnknownAtRules": "off"
+      },
+      "a11y": {
+        "noLabelWithoutControl": "off"
+      },
       "style": {
         "useImportType": "error"
+      },
+      "complexity": {
+        "noBannedTypes": "off"
+      },
+      "correctness": {
+        "useUniqueElementIds": "off",
+        "noNestedComponentDefinitions": "off"
       }
     }
   },
+  "overrides": [
+    {
+      "includes": ["**/data-grid/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noNonNullAssertion": "off",
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "**/actions/**",
+                      "**/context/**",
+                      "**/commands/**",
+                      "**/http/**",
+                      "**/events/**",
+                      "**/keybindings/**",
+                      "**/authentication/**"
+                    ],
+                    "message": "data-grid must stay runtime-independent: do not import app runtime layers (actions, context, commands, http, events, keybindings, authentication)."
+                  }
+                ]
+              }
+            }
+          },
+          "a11y": {
+            "useKeyWithClickEvents": "off",
+            "useSemanticElements": "off",
+            "useFocusableInteractive": "off",
+            "noStaticElementInteractions": "off",
+            "noSvgWithoutTitle": "off",
+            "useAriaPropsSupportedByRole": "off"
+          },
+          "correctness": {
+            "useExhaustiveDependencies": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["apps/riocomposer/**"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noRestrictedElements": {
+              "level": "error",
+              "options": {
+                "elements": {
+                  "input": "Use TextInput, SearchTextInput or InputGroup + InputGroupInput from @riocomposer/ui, so every field shares one look and focus style.",
+                  "textarea": "Use InputGroup + InputGroupTextarea from @riocomposer/ui, so every field shares one look and focus style.",
+                  "select": "Use Select from @riocomposer/ui, so every field shares one look and focus style."
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
   "javascript": {
     "formatter": {
       "quoteStyle": "double"
+    }
+  },
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
     }
   }
 }
