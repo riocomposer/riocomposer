@@ -1,0 +1,36 @@
+{
+  "name": "riocomposer",
+  "version": "0.1.0",
+  "description": "Riocomposer desktop app",
+  "license": "MIT",
+  "main": "out/main/index.js",
+  "bin": {
+    "riocomposer": "bin/riocomposer.js"
+  },
+  "files": [
+    "bin",
+    "out"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "lint": "biome check .",
+    "lint:fix": "biome check . --write --unsafe",
+    "prepack": "npm run build",
+    "postinstall": "install-electron"
+  },
+  "dependencies": {
+    "electron": "^45.7.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "electron-vite": "^6.0.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.1.0"
+  }
+}
