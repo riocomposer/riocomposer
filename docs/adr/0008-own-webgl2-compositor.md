@@ -1,6 +1,6 @@
 # 0008. Rio's own WebGL2 compositor, the same for preview and export
 
-- Status: Proposed
+- Status: Proposed (amended by 0015)
 - Date: 2026-12-15
 
 ## Context
