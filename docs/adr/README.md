@@ -19,3 +19,4 @@ One file per decision, numbered, never rewritten. A changed decision gets a new 
 | [0013](0013-bring-your-own-providers.md) | Bring-your-own providers | Proposed |
 | [0014](0014-export-webcodecs.md) | Export via WebCodecs and Mediabunny, with an ffmpeg fallback | Proposed |
 | [0015](0015-every-clip-renders-to-a-texture.md) | Every clip renders to a texture; HTML is a first-class backend | Proposed |
+| [0016](0016-html-clips-via-html-in-canvas.md) | HTML clips render in-process with HTML-in-canvas | Proposed |

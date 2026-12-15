@@ -88,7 +88,7 @@ Existing tools (`riocomposer_list_commands`, `run_command`, `propose`, `screensh
 
 ## Roadmap — separate sub-projects, each with its own design + plan
 
-0. **Spike (throwaway, needs a yes):** WebGL2 compositor + one canvas module + one shader transition + `evaluate(t)` + 10 s MP4 export via WebCodecs. Proves the riskiest part before building on it.
+0. **Spike — done 2026-12-15, succeeded** ([report](../../spikes/2026-12-15-compositor-spike.md), ADR 0016): WebGL2 compositor + one canvas module + one shader transition + `evaluate(t)` + 10 s MP4 export via WebCodecs. Proves the riskiest part before building on it.
 1. **Foundations:** open a workspace; file layout; document schema; `packages/timeline` (ops, evaluate); ops as commands; module contract + loader + trust.
 2. **Editor:** Viewport widget (compositor), Timeline widget, Inspector (`SchemaForm` from module params); built-in modules: text, image, shape, crossfade + a few shader transitions.
 3. **Narration:** TTS provider, word timestamps, word anchors, audio playback/mix.
