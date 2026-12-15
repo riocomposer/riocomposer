@@ -2,6 +2,8 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+**Where Rio is going:** Riocomposer is becoming Rio, an AI video editor. Read `docs/adr/` (architecture decisions, indexed in its README) before changing the architecture, and add an ADR when you decide something a future reader would question. The full design is `docs/superpowers/specs/2026-12-15-rio-architecture-design.md`.
+
 ## What this repo is
 
 **Riocomposer is a desktop workbench with an AI agent beside it.** `riocomposer` (`apps/riocomposer`) is an Electron app, configured by `~/.riocomposer` (`settings.json`, `layout.json`; `RIOCOMPOSER_HOME=<dir>` points it at a scratch home). It is published to npm as `riocomposer`; `bin/riocomposer.js` launches the bundled Electron against the package, so `npm i -g riocomposer && riocomposer` works.
