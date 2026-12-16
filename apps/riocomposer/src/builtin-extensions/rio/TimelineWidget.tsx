@@ -1,7 +1,7 @@
 import type { WidgetProps } from "@riocomposer/sdk";
-import type { Clip, ClipSpan, Time } from "@riocomposer/timeline";
+import type { Clip, ClipSpan, Marker, Time } from "@riocomposer/timeline";
 import { Button, cn, ListSkeleton } from "@riocomposer/ui";
-import { Redo2, Undo2 } from "lucide-react";
+import { Flag, Mic, Redo2, Undo2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { editorState, useEditorState } from "./editorState";
 import { Problems } from "./Problems";
@@ -34,6 +34,10 @@ export const TimelineWidget = ({ ctx }: WidgetProps) => {
   const laneRef = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<Drag | undefined>();
   const [scrubbing, setScrubbing] = useState(false);
+  const [markerDrag, setMarkerDrag] = useState<
+    | { marker: Marker; t0: number; x0: number; delta: number; pointer: number }
+    | undefined
+  >();
 
   if (error) return <div className="p-4 text-destructive text-sm">{error}</div>;
   if (!state) return <ListSkeleton rows={4} />;
@@ -81,6 +85,30 @@ export const TimelineWidget = ({ ctx }: WidgetProps) => {
       (8 / width()) * visible,
       fps,
     );
+
+  /** A marker moves like a zero-length clip: snapped, and an anchored one keeps its anchor. */
+  const markerResult = (d: NonNullable<typeof markerDrag>) =>
+    dragClip(
+      { id: d.marker.id, module: "", start: d.marker.at, duration: 1 },
+      { start: d.t0, end: d.t0 },
+      d.delta,
+      "move",
+      candidates("").filter((t) => t !== d.t0),
+      (8 / width()) * visible,
+      fps,
+    );
+
+  const ownMarkers = new Map((timeline?.markers ?? []).map((m) => [m.id, m]));
+  const scriptMarker = new Map(project.scriptMarkers.map((m) => [m.id, m]));
+
+  const addMarker = () => {
+    let n = ownMarkers.size + 1;
+    while (project.markers[`m${n}`] !== undefined) n++;
+    void run("timeline.setMarker", {
+      project: project.name,
+      marker: { id: `m${n}`, at: editor.time },
+    });
+  };
 
   const startDrag = (e: React.PointerEvent, clip: Clip, mode: DragMode) => {
     const span = project.clips[clip.id];
@@ -130,6 +158,13 @@ export const TimelineWidget = ({ ctx }: WidgetProps) => {
         <div className="flex gap-1">
           <Button
             size="icon"
+            title="Add a marker at the playhead"
+            onClick={addMarker}
+          >
+            <Flag />
+          </Button>
+          <Button
+            size="icon"
             title="Undo"
             disabled={!project.canUndo}
             onClick={() => run("timeline.undo", { project: project.name })}
@@ -149,6 +184,86 @@ export const TimelineWidget = ({ ctx }: WidgetProps) => {
 
       {timeline && (
         <section className="relative mt-2 select-none px-3">
+          <div className="flex">
+            <div className="w-28 shrink-0 text-muted-foreground text-xs leading-6">
+              markers
+            </div>
+            <div className="relative h-6 flex-1">
+              {markers.map(([id, resolved]) => {
+                const own = ownMarkers.get(id);
+                const spoken = scriptMarker.get(id);
+                const dragging = markerDrag?.marker.id === id;
+                const t =
+                  dragging && markerDrag
+                    ? markerResult(markerDrag).span.start
+                    : resolved;
+                const title = spoken
+                  ? `Narration marker "${id}": the word “${spoken.word}” is spoken at ${secs(resolved)}. It moves with the voice-over; to change it, edit script.md. Click to go there.`
+                  : `Timeline marker "${id}" at ${secs(resolved)}${own && typeof own.at !== "number" ? ` (${timeText(own.at)})` : ""}${own?.note ? `: ${own.note}` : ""}. Drag to move it; click to go there.`;
+                return (
+                  <span
+                    key={id}
+                    title={title}
+                    className={cn(
+                      "absolute top-0.5 flex h-5 items-center gap-1 whitespace-nowrap rounded border px-1 text-[10px]",
+                      spoken
+                        ? "cursor-pointer border-highlight/40 bg-highlight/15 text-highlight"
+                        : "cursor-grab border-info/40 bg-info/15 text-info",
+                      dragging && "cursor-grabbing",
+                    )}
+                    style={{ left: pct(t) }}
+                    onPointerDown={(e) => {
+                      if (!own) return;
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      setMarkerDrag({
+                        marker: own,
+                        t0: resolved,
+                        x0: e.clientX,
+                        delta: 0,
+                        pointer: e.pointerId,
+                      });
+                    }}
+                    onPointerMove={(e) => {
+                      if (
+                        markerDrag?.marker.id !== id ||
+                        e.pointerId !== markerDrag.pointer
+                      )
+                        return;
+                      setMarkerDrag({
+                        ...markerDrag,
+                        delta:
+                          ((e.clientX - markerDrag.x0) / width()) * visible,
+                      });
+                    }}
+                    onPointerUp={(e) => {
+                      if (
+                        markerDrag?.marker.id === id &&
+                        e.pointerId === markerDrag.pointer
+                      ) {
+                        const { changes } = markerResult(markerDrag);
+                        setMarkerDrag(undefined);
+                        if (changes?.start !== undefined) {
+                          void run("timeline.setMarker", {
+                            project: project.name,
+                            marker: { ...markerDrag.marker, at: changes.start },
+                          });
+                          return;
+                        }
+                      }
+                      editorState.seek(resolved);
+                    }}
+                  >
+                    {spoken ? (
+                      <Mic className="size-3" />
+                    ) : (
+                      <Flag className="size-3" />
+                    )}
+                    {id}
+                  </span>
+                );
+              })}
+            </div>
+          </div>
           <div className="flex">
             <div className="w-28 shrink-0" />
             <div
@@ -179,16 +294,6 @@ export const TimelineWidget = ({ ctx }: WidgetProps) => {
                   <span className="absolute bottom-2 left-1 whitespace-nowrap">
                     {Number(t.toFixed(2))}s
                   </span>
-                </span>
-              ))}
-              {markers.map(([id, t]) => (
-                <span
-                  key={id}
-                  className="absolute top-0 whitespace-nowrap text-[10px] text-highlight"
-                  style={{ left: pct(t) }}
-                  title={`${id} at ${secs(t)}`}
-                >
-                  ▾{id}
                 </span>
               ))}
             </div>
