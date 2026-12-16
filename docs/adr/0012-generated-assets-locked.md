@@ -1,6 +1,6 @@
 # 0012. Generated assets are content-hashed and locked
 
-- Status: Accepted
+- Status: Accepted (amended by 0022)
 - Date: 2026-12-15
 
 ## Context
