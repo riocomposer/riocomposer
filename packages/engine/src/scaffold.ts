@@ -66,6 +66,10 @@ export const createWorkspace = async (
     }),
   );
   await writeFile(join(root, "AGENTS.md"), AGENTS_MD);
+  // Videos and frames are made from the project, so they stay out of git.
+  await writeFile(join(root, ".gitignore"), "renders/\n", { flag: "wx" }).catch(
+    () => undefined,
+  );
   await writeSchemas(root);
 };
 

@@ -1,27 +1,10 @@
 import type { UiContext } from "@riocomposer/sdk";
-import {
-  BUILTIN_MODULES,
-  type ModuleDefinition,
-  TRANSFORM_PARAMS,
-  z,
-} from "@riocomposer/timeline";
+import { BUILTIN_MODULES, type ModuleDefinition } from "@riocomposer/timeline";
 import { useEffect, useState } from "react";
+import { importModule, pictureLoader } from "./moduleLoading";
 import type { ModuleCode } from "./protocol";
 
 const loaded = new Map<string, { code: string; def: ModuleDefinition }>();
-
-/** Runs a workspace module's bundled code in this page, as the engine ran it in Node. */
-const importModule = async (code: string): Promise<ModuleDefinition> => {
-  (globalThis as { __rio?: unknown }).__rio = { z, TRANSFORM_PARAMS };
-  const url = URL.createObjectURL(
-    new Blob([code], { type: "text/javascript" }),
-  );
-  try {
-    return (await import(/* @vite-ignore */ url)).default as ModuleDefinition;
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-};
 
 export type ProjectModules = {
   lookup: (id: string) => ModuleDefinition | undefined;
@@ -80,28 +63,10 @@ export const useProjectModules = (
   return modules;
 };
 
-/** Loads a project picture for the compositor: relative to the project first, then the workspace. */
-export const assetLoader =
-  (ctx: UiContext, dir: string, root: string) => async (src: string) => {
-    const candidates = src.startsWith("/")
-      ? [src]
-      : [`${dir}/${src}`, `${root}/${src}`];
-    for (const path of candidates) {
-      const file = await ctx.fs.describe(path).catch(() => undefined);
-      if (!file) continue;
-      const img = new Image();
-      img.src = file.url;
-      try {
-        await img.decode();
-        if (img.naturalWidth) return await createImageBitmap(img);
-        // An SVG without a size of its own is drawn the size of a frame.
-        return await createImageBitmap(img, {
-          resizeWidth: 1920,
-          resizeHeight: 1080,
-        });
-      } catch {
-        return undefined;
-      }
-    }
-    return undefined;
-  };
+/** Loads a project picture for the viewport's compositor. */
+export const assetLoader = (ctx: UiContext, dir: string, root: string) =>
+  pictureLoader(
+    async (path) => (await ctx.fs.describe(path).catch(() => undefined))?.url,
+    dir,
+    root,
+  );

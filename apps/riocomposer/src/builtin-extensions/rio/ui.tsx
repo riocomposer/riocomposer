@@ -8,7 +8,12 @@ import {
 import { registerRioCommands } from "./commands";
 import { InspectorWidget } from "./InspectorWidget";
 import type { RioHostMethods, RioState } from "./protocol";
-import { PlayheadStatus, ProblemsStatus, WorkspaceStatus } from "./StatusItems";
+import {
+  ExportStatus,
+  PlayheadStatus,
+  ProblemsStatus,
+  WorkspaceStatus,
+} from "./StatusItems";
 import { TimelineWidget } from "./TimelineWidget";
 import { ViewportWidget } from "./ViewportWidget";
 import { WorkspaceWidget } from "./WorkspaceWidget";
@@ -21,7 +26,7 @@ A clip is { id, module, start, duration, params }. A time is seconds or an ancho
 
 Beats are markers with cues. A marker can carry a cue, e.g. { "id": "uk", "at": 9.2, "cue": { "focus": "GB" } } in the timeline, or Brazil{#brazil focus=BR} in script.md (on the spoken word). A param written { "follow": "cues", "transition"?: seconds, "initial"?: value } takes each cue's value for its name, in time order, arriving on the cue. To add a beat, add a marker with a cue; do not add keyframes.
 
-Change timelines with the timeline.* commands (each is undoable), or by editing the files; Rio checks every edit. Look before and after: rio.timeline shows a project as text (with "at", what is on screen at that second), rio.listModules shows modules and their params, rio.check lists every problem. Fix every error you cause.`;
+Change timelines with the timeline.* commands (each is undoable), or by editing the files; Rio checks every edit. Look before and after: rio.timeline shows a project as text (with "at", what is on screen at that second), rio.listModules shows modules and their params, rio.check lists every problem, and the rio_look tool shows you frames as the export draws them, so look at what you made before saying it is done. Fix every error you cause. rio.exportVideo writes the MP4 (to <project>/renders/ by default).`;
 
 export default defineUiExtension({
   activate(ctx) {
@@ -89,6 +94,11 @@ export default defineUiExtension({
           title: "Play / Pause (space)",
           icon: "play",
         },
+        {
+          command: "rio.exportVideo",
+          title: "Export Video",
+          icon: "download",
+        },
       ],
       component: ViewportWidget,
     });
@@ -129,6 +139,12 @@ export default defineUiExtension({
       alignment: "left",
       priority: 10,
       component: ProblemsStatus,
+    });
+    ctx.statusBar.register({
+      id: "rio.export",
+      alignment: "left",
+      priority: 20,
+      component: ExportStatus,
     });
     ctx.statusBar.register({
       id: "rio.playhead",

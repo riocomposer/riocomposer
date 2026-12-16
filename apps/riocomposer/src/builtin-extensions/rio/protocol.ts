@@ -10,6 +10,30 @@ import type {
 
 export type ProjectSummary = { name: string; errors: number; warnings: number };
 
+/** The export running now, or the last one. */
+export type ExportStatus = {
+  project: string;
+  path: string;
+  state: "running" | "done" | "failed";
+  /** Share of frames drawn, 0 to 1. */
+  done: number;
+  message?: string;
+};
+
+export type ExportResult = {
+  path: string;
+  frames: number;
+  seconds: number;
+  codec?: string;
+  warnings: string[];
+};
+
+export type SnapshotResult = {
+  /** One per time asked for. */
+  frames: { time: number; png?: Uint8Array; path?: string }[];
+  warnings: string[];
+};
+
 export type RioState = {
   root?: string;
   name?: string;
@@ -19,6 +43,7 @@ export type RioState = {
   selected?: string;
   recent: string[];
   diagnostics: Diagnostic[];
+  export?: ExportStatus;
 };
 
 export type ScriptMarkerView = {
@@ -58,6 +83,17 @@ export type ModuleView = {
 
 export type ModuleCode = { id: string; code: string };
 
+/** Everything the render page needs to draw a project, with no access to disk but its pictures. */
+export type RenderProject = {
+  name: string;
+  dir: string;
+  root: string;
+  file: ProjectFile;
+  timeline: Timeline;
+  scriptMarkers: ScriptMarkerView[];
+  modules: ModuleCode[];
+};
+
 export type RioHostMethods = {
   state(): RioState;
   open(path: string): RioState;
@@ -78,6 +114,18 @@ export type RioHostMethods = {
   /** The bundled code of the project's workspace and project modules, for drawing them in the renderer. */
   moduleCode(name?: string): ModuleCode[];
   apply(name: string | undefined, op: TimelineOp, label: string): ProjectView;
+  /** Renders the project to an MP4, by default `<project>/renders/<name>.mp4`. */
+  exportVideo(
+    name?: string,
+    options?: { path?: string; from?: number; to?: number },
+  ): ExportResult;
+  cancelExport(): RioState;
+  /** Draws the project at the given times; with `path`, writes them as PNG files. */
+  snapshot(
+    name: string | undefined,
+    times: number[],
+    options?: { path?: string; maxWidth?: number },
+  ): SnapshotResult;
   undo(name?: string): ProjectView;
   redo(name?: string): ProjectView;
 };

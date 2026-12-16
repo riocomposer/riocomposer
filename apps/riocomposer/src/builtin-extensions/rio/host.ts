@@ -1,6 +1,6 @@
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join, resolve, sep } from "node:path";
+import { dirname, extname, join, resolve, sep } from "node:path";
 import {
   checkProject,
   checkWorkspace,
@@ -27,12 +27,18 @@ import {
   timelineDuration,
 } from "@riocomposer/timeline";
 import {
+  type ExportStatus,
   type ModuleView,
   type ProjectView,
   RIO_CHANGED,
   type RioHostMethods,
   type RioState,
 } from "./protocol";
+import {
+  defaultVideoPath,
+  renderProjectOf,
+  scriptMarkersOf,
+} from "./renderJob";
 
 type ProjectState = {
   project: LoadedProject;
@@ -60,6 +66,8 @@ export class RioHost {
   private watcher?: Disposable;
   private refreshTimer?: ReturnType<typeof setTimeout>;
   private queue: Promise<unknown> = Promise.resolve();
+  private exportStatus?: ExportStatus;
+  private exportAbort?: AbortController;
 
   constructor(private readonly ctx: HostContext) {}
 
@@ -289,12 +297,7 @@ export class RioHost {
         ]),
       ),
       markers: resolved?.markers ?? {},
-      scriptMarkers: (project.script?.markers ?? []).map((m) => ({
-        id: m.id,
-        word: project.script?.words[m.wordIndex]?.text ?? "",
-        time: project.scriptMarkers[m.id],
-        ...(m.cue ? { cue: m.cue } : {}),
-      })),
+      scriptMarkers: scriptMarkersOf(project),
       duration: resolved ? timelineDuration(resolved) : 0,
       diagnostics: state.diagnostics,
       canUndo: state.history.canUndo,
@@ -315,7 +318,27 @@ export class RioHost {
       selected: this.selected,
       recent: [],
       diagnostics: ws?.diagnostics ?? [],
+      export: this.exportStatus,
     };
+  }
+
+  /** A project as the render page draws it: the editor's timeline, even while the file is broken. */
+  private renderable(name?: string) {
+    return this.serial(async () => {
+      const state = await this.projectState(name);
+      return renderProjectOf(state.project, state.timeline);
+    });
+  }
+
+  /** A path the user or the agent gave, relative to the workspace. */
+  private outputPath(path: string, extension: string): string {
+    const absolute = resolve(this.workspace().root, expandHome(path));
+    return extname(absolute) ? absolute : `${absolute}${extension}`;
+  }
+
+  private setExport(status: ExportStatus | undefined): void {
+    this.exportStatus = status;
+    this.changed();
   }
 
   readonly methods: {
@@ -412,6 +435,89 @@ export class RioHost {
         }
         return this.view(state);
       }),
+    exportVideo: async (name, options = {}) => {
+      if (this.exportStatus?.state === "running")
+        throw new Error(
+          `"${this.exportStatus.project}" is still exporting. Wait for it, or cancel it with rio.cancelExport.`,
+        );
+      const project = await this.renderable(name);
+      const loaded = (await this.projectState(name)).project;
+      const path = options.path
+        ? this.outputPath(options.path, ".mp4")
+        : defaultVideoPath(loaded);
+      const abort = new AbortController();
+      this.exportAbort = abort;
+      const status: ExportStatus = {
+        project: project.name,
+        path,
+        state: "running",
+        done: 0,
+      };
+      this.setExport(status);
+      let lastShown = 0;
+      try {
+        const result = await this.ctx.render(
+          {
+            project,
+            output: { kind: "video", path, from: options.from, to: options.to },
+          },
+          {
+            signal: abort.signal,
+            onProgress: (done) => {
+              status.done = done;
+              if (done - lastShown >= 0.02) {
+                lastShown = done;
+                this.setExport({ ...status });
+              }
+            },
+          },
+        );
+        this.setExport({ ...status, state: "done", done: 1 });
+        return {
+          path,
+          frames: result.frames,
+          seconds: result.ms / 1000,
+          codec: result.codec,
+          warnings: result.warnings,
+        };
+      } catch (error) {
+        this.setExport({
+          ...status,
+          state: "failed",
+          message: (error as Error).message,
+        });
+        throw error;
+      } finally {
+        if (this.exportAbort === abort) this.exportAbort = undefined;
+      }
+    },
+    cancelExport: async () => {
+      if (!this.exportAbort) throw new Error("Nothing is exporting.");
+      this.exportAbort.abort();
+      return this.stateView();
+    },
+    snapshot: async (name, times, options = {}) => {
+      if (!times.length) throw new Error("Give at least one time.");
+      const project = await this.renderable(name);
+      const result = await this.ctx.render({
+        project,
+        output: { kind: "frames", times, maxWidth: options.maxWidth },
+      });
+      const frames = await Promise.all(
+        (result.pictures ?? []).map(async ({ time, png }, i) => {
+          if (!options.path) return { time, png };
+          const base = this.outputPath(options.path, ".png");
+          const path =
+            times.length === 1
+              ? base
+              : base.replace(/(\.[^.]+)$/, `-${i + 1}$1`);
+          await mkdir(dirname(path), { recursive: true });
+          await writeFile(path, png);
+          return { time, path };
+        }),
+      );
+      return { frames, warnings: result.warnings };
+    },
     undo: (name) =>
       this.serial(async () => {
         const state = await this.projectState(name);
@@ -442,6 +548,61 @@ export default defineHostExtension({
         ctx.rpc.handle(method, handler as (...args: unknown[]) => unknown),
       );
     }
+    disposables.push(
+      ctx.agent.registerTool<{
+        project?: string;
+        at: number[];
+        width?: number;
+      }>({
+        name: "rio_look",
+        label: "Look at frames",
+        description:
+          "Shows you frames of a Rio project as pictures, drawn exactly as the export draws them. Use it after an edit to check what you made: positions, colours, overflowing text, what is on screen at a marker. Times are in seconds, up to 6 at once. The project defaults to the selected one.",
+        parameters: {
+          type: "object",
+          properties: {
+            project: { type: "string", description: "Project name." },
+            at: {
+              type: "array",
+              items: { type: "number", minimum: 0 },
+              minItems: 1,
+              maxItems: 6,
+              description: "Times in seconds.",
+            },
+            width: {
+              type: "number",
+              minimum: 160,
+              maximum: 1920,
+              description: "Width of each picture in pixels. Default 960.",
+            },
+          },
+          required: ["at"],
+        },
+        execute: async ({ project, at, width }) => {
+          const times = at.slice(0, 6);
+          const result = await host.methods.snapshot(project, times, {
+            maxWidth: width ?? 960,
+          });
+          const lines = [
+            `${project ?? "The selected project"} at ${times.map((t) => `${t}s`).join(", ")}, in that order.`,
+            ...result.warnings.map((w) => `Warning: ${w}`),
+          ];
+          return {
+            text: lines.join("\n"),
+            images: result.frames.flatMap((f) =>
+              f.png
+                ? [
+                    {
+                      data: Buffer.from(f.png).toString("base64"),
+                      mimeType: "image/png",
+                    },
+                  ]
+                : [],
+            ),
+          };
+        },
+      }),
+    );
     await host.start();
     return disposables;
   },

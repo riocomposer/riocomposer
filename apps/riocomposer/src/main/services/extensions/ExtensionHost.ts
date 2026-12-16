@@ -6,6 +6,7 @@ import type {
   RiocomposerPaths,
 } from "@riocomposer/sdk/host";
 import type { AgentPool } from "../agent/AgentPool";
+import type { RenderService } from "../render/RenderService";
 import type { SecretStore } from "../store/SecretStore";
 import type { StorageService } from "../store/StorageService";
 
@@ -25,6 +26,7 @@ export type ExtensionHostDeps = {
   storage: StorageService;
   builtins: BuiltinExtension[];
   launchArgs: readonly string[];
+  render: RenderService;
   promptSecret: (title: string) => Promise<string | undefined>;
   onEvent: (extensionId: string, event: string, payload: unknown) => void;
 };
@@ -113,6 +115,7 @@ export class ExtensionHost {
       },
       fs: this.deps.fs,
       log: { info: log("info"), warn: log("warn"), error: log("error") },
+      render: (request, options) => this.deps.render.run(request, options),
       launch: { args: this.deps.launchArgs },
     };
     for (const disposable of (await host.activate(ctx)) ?? []) own(disposable);

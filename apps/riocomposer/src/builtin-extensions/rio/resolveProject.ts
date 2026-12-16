@@ -3,7 +3,7 @@ import type { ProjectView } from "./protocol";
 
 /** When everything in the project happens, with the script's markers and their cues. */
 export const resolveProject = (
-  project: ProjectView,
+  project: Pick<ProjectView, "timeline" | "scriptMarkers">,
 ): ResolvedTimeline | undefined => {
   if (!project.timeline) return undefined;
   const times: Record<string, number> = {};

@@ -302,6 +302,77 @@ export const registerRioCommands = (
         return state;
       },
     }),
+    ctx.commands.register<
+      { project?: string; path?: string; from?: number; to?: number },
+      unknown
+    >({
+      id: "rio.exportVideo",
+      title: "Export Video",
+      category,
+      description:
+        "Renders a project to an MP4 with the viewport's compositor, by default to <project>/renders/<name>.mp4 (a path is relative to the workspace). Waits until the file is written and returns its path. One export runs at a time.",
+      approval: "agent",
+      args: {
+        type: "object",
+        properties: {
+          project: PROJECT,
+          path: { type: "string", description: "Where to write the MP4." },
+          from: { type: "number", minimum: 0, description: "Seconds." },
+          to: { type: "number", minimum: 0, description: "Seconds." },
+        },
+      },
+      describe: (a) =>
+        `Export ${a?.project ?? "the selected project"} to ${a?.path ?? "its renders folder"}`,
+      execute: async (args = {}) => {
+        const { project, ...options } = args;
+        const result = await call("exportVideo", project, options);
+        ctx.notify(
+          `Exported ${result.frames} frames in ${result.seconds.toFixed(1)} s: ${result.path}`,
+        );
+        return result;
+      },
+    }),
+    ctx.commands.register({
+      id: "rio.cancelExport",
+      title: "Cancel Export",
+      category,
+      description: "Stops the export that is running; nothing is written.",
+      execute: async () => {
+        await call("cancelExport");
+      },
+    }),
+    ctx.commands.register<
+      { project?: string; at?: number; path?: string },
+      unknown
+    >({
+      id: "rio.snapshot",
+      title: "Save Frame as PNG",
+      category,
+      description:
+        "Writes the frame at a time (default: the playhead) as a PNG, by default to <project>/renders/<name>-<time>.png (a path is relative to the workspace). To look at frames yourself, use the rio_look tool instead.",
+      approval: "agent",
+      args: {
+        type: "object",
+        properties: {
+          project: PROJECT,
+          at: { type: "number", minimum: 0, description: "Seconds." },
+          path: { type: "string" },
+        },
+      },
+      describe: (a) =>
+        `Save the frame at ${Number((a?.at ?? editorState.get().time).toFixed(2))}s as a PNG`,
+      execute: async (args = {}) => {
+        const view = await call("project", args.project);
+        const at = args.at ?? editorState.get().time;
+        const path =
+          args.path ??
+          `${view.dir}/renders/${view.name}-${at.toFixed(2).replace(".", "_")}s.png`;
+        const result = await call("snapshot", view.name, [at], { path });
+        const written = result.frames[0]?.path;
+        if (written) ctx.notify(`Saved ${written}`);
+        return { path: written, warnings: result.warnings };
+      },
+    }),
     ctx.commands.register({
       id: "rio.check",
       title: "Check Workspace",

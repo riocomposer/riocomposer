@@ -1,5 +1,7 @@
-import { basename, relative, resolve, sep } from "node:path";
+import { mkdir, writeFile } from "node:fs/promises";
+import { basename, dirname, extname, relative, resolve, sep } from "node:path";
 import {
+  checkProject,
   checkWorkspace,
   createProject,
   createWorkspace,
@@ -9,13 +11,30 @@ import {
   loadProject,
   loadWorkspace,
 } from "@riocomposer/engine";
+import type {
+  RenderOptions,
+  RenderRequest,
+  RenderResult,
+} from "@riocomposer/sdk/host";
 import {
   type Diagnostic,
   evaluate,
   formatDiagnostic,
 } from "@riocomposer/timeline";
+import {
+  defaultVideoPath,
+  renderProjectOf,
+} from "../builtin-extensions/rio/renderJob";
+
+/** Draws frames; only there when the CLI runs inside the app (`rio render`, `rio snapshot`). */
+export type CliRenderer = (
+  request: RenderRequest,
+  options?: RenderOptions,
+) => Promise<RenderResult>;
 
 export const HEADLESS_COMMANDS = ["new", "check", "timeline", "help"];
+/** Commands that draw frames, so they run inside the app's Electron. */
+export const RENDER_COMMANDS = ["render", "snapshot"];
 
 const HELP = `rio — the Rio video editor
 
@@ -26,8 +45,12 @@ const HELP = `rio — the Rio video editor
   rio check [path] [--json]          check a workspace or one project; exits 1 on errors
   rio timeline [project] [--at <s>]  print a project's timeline, or what is on screen at <s>
         [--json --workspace <dir>]
+  rio render [project] [-o out.mp4]  render to MP4 (default: <project>/renders/<name>.mp4)
+        [--from <s> --to <s> --workspace <dir>]
+  rio snapshot [project] --at <s>    save the frame at <s> as a PNG; --at 1,2.5 saves several
+        [-o out.png --width <px> --workspace <dir>]
 
-Options for check and timeline: --no-modules skips running workspace module code.`;
+Options for check, timeline, render and snapshot: --no-modules skips running workspace module code.`;
 
 type Parsed = { positional: string[]; flags: Record<string, string | true> };
 
@@ -36,6 +59,12 @@ const parseArgs = (args: string[]): Parsed => {
   const flags: Record<string, string | true> = {};
   for (let i = 0; i < args.length; i++) {
     const arg = args[i] as string;
+    if (arg === "-o") {
+      const next = args[i + 1];
+      if (next !== undefined) flags.out = next;
+      i++;
+      continue;
+    }
     if (!arg.startsWith("--")) {
       positional.push(arg);
       continue;
@@ -47,7 +76,17 @@ const parseArgs = (args: string[]): Parsed => {
     const next = args[i + 1];
     if (inline !== undefined) flags[key] = inline;
     else if (
-      ["name", "width", "height", "fps", "workspace", "at"].includes(key) &&
+      [
+        "name",
+        "width",
+        "height",
+        "fps",
+        "workspace",
+        "at",
+        "out",
+        "from",
+        "to",
+      ].includes(key) &&
       next !== undefined
     ) {
       flags[key] = next;
@@ -117,7 +156,13 @@ const printDiagnostics = (
 /** Runs a headless `rio` command and returns its exit code. */
 export const runCli = async (
   args: string[],
-  io: { cwd: string; out: (s: string) => void; err: (s: string) => void } = {
+  io: {
+    cwd: string;
+    out: (s: string) => void;
+    err: (s: string) => void;
+    render?: CliRenderer;
+    progress?: (done: number) => void;
+  } = {
     cwd: process.cwd(),
     out: (s) => console.log(s),
     err: (s) => console.error(s),
@@ -223,6 +268,81 @@ export const runCli = async (
             2,
           ),
         );
+        return 0;
+      }
+      case "render":
+      case "snapshot": {
+        if (!io.render)
+          throw new CliError(
+            `rio ${command} draws frames, so it runs inside the app: use the rio command.`,
+          );
+        const root = await workspaceFrom(
+          resolve(
+            io.cwd,
+            typeof flags.workspace === "string" ? flags.workspace : ".",
+          ),
+        );
+        const ws = await loadWorkspace(root, { runModules });
+        const name = pickProject(ws, positional[0], resolve(io.cwd));
+        const loaded = await loadProject(ws, name);
+        const problems = checkProject(loaded).filter(
+          (d) => d.severity !== "info",
+        );
+        for (const d of problems) io.err(formatDiagnostic(d));
+        const project = renderProjectOf(loaded);
+        const out = typeof flags.out === "string" ? flags.out : undefined;
+        if (command === "render") {
+          const path = out ? resolve(io.cwd, out) : defaultVideoPath(loaded);
+          const result = await io.render(
+            {
+              project,
+              output: {
+                kind: "video",
+                path,
+                from: num(flags.from, "from"),
+                to: num(flags.to, "to"),
+              },
+            },
+            { onProgress: io.progress },
+          );
+          for (const w of result.warnings) io.err(`warning: ${w}`);
+          const seconds = result.ms / 1000;
+          io.out(
+            `Wrote ${path}: ${result.frames} frames (${(result.frames / project.file.fps).toFixed(2)} s of video, ${result.codec}) in ${seconds.toFixed(1)} s, ${(result.frames / seconds).toFixed(0)} frames/s`,
+          );
+          return 0;
+        }
+        const times =
+          typeof flags.at === "string"
+            ? flags.at.split(",").map((t) => num(t.trim(), "at") as number)
+            : [];
+        if (!times.length)
+          throw new CliError("Usage: rio snapshot [project] --at <seconds>");
+        const result = await io.render(
+          {
+            project,
+            output: {
+              kind: "frames",
+              times,
+              maxWidth: num(flags.width, "width"),
+            },
+          },
+          { onProgress: io.progress },
+        );
+        for (const w of result.warnings) io.err(`warning: ${w}`);
+        const pictures = result.pictures ?? [];
+        for (const [i, { time, png }] of pictures.entries()) {
+          const base = out
+            ? resolve(io.cwd, extname(out) ? out : `${out}.png`)
+            : `${loaded.dir}/renders/${name}-${time.toFixed(2).replace(".", "_")}s.png`;
+          const path =
+            out && pictures.length > 1
+              ? base.replace(/(\.[^.]+)$/, `-${i + 1}$1`)
+              : base;
+          await mkdir(dirname(path), { recursive: true });
+          await writeFile(path, png);
+          io.out(`Wrote ${path} (${time} s)`);
+        }
         return 0;
       }
       default:

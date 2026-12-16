@@ -1,11 +1,13 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { app, BrowserWindow, protocol } from "electron";
+import { runCli } from "../cli/rio";
 import { FILE_PROTOCOL } from "../common/fileUrl";
 import { installApplicationMenu } from "./menu";
 import { paths } from "./paths";
 import { handleFileRequest } from "./services/fs/fileProtocol";
 import { LocalFileSystem } from "./services/fs/LocalFileSystem";
+import { RenderService } from "./services/render/RenderService";
 import { Session } from "./services/session/Session";
 import { SecretStore } from "./services/store/SecretStore";
 import { SettingsService } from "./services/store/SettingsService";
@@ -26,6 +28,15 @@ protocol.registerSchemesAsPrivileged([
     },
   },
 ]);
+
+/** Hidden windows on the render page, which draw with the viewport's compositor. */
+const createRenderService = () =>
+  new RenderService({
+    preloadPath: join(import.meta.dirname, "../preload/render.cjs"),
+    page: process.env.ELECTRON_RENDERER_URL
+      ? { url: `${process.env.ELECTRON_RENDERER_URL}/render.html` }
+      : { file: join(import.meta.dirname, "../renderer/render.html") },
+  });
 
 /** The window is only a frame: the session's renderer is a view inside it. */
 const createWindow = (): BrowserWindow => {
@@ -69,6 +80,7 @@ const main = async () => {
     secrets,
     settings: rootSettings,
     launchArgs: process.argv,
+    render: createRenderService(),
   });
 
   installApplicationMenu();
@@ -93,11 +105,52 @@ const main = async () => {
   });
 };
 
-app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") app.quit();
-});
+/** `rio render` and `rio snapshot`: the CLI inside Electron, with no workbench. */
+const CLI_ARG = "--rio-cli=";
 
-main().catch((error) => {
-  console.error("Riocomposer failed to start", error);
-  app.quit();
-});
+const runCliMode = async (encoded: string) => {
+  app.dock?.hide();
+  // Without a listener Electron quits when the render window closes, mid-command.
+  app.on("window-all-closed", () => undefined);
+  await app.whenReady();
+  protocol.handle(FILE_PROTOCOL, handleFileRequest);
+  const { args, cwd } = JSON.parse(
+    Buffer.from(encoded, "base64url").toString("utf8"),
+  ) as { args: string[]; cwd: string };
+  const render = createRenderService();
+  const tty = process.stderr.isTTY;
+  let shown = -1;
+  const code = await runCli(args, {
+    cwd,
+    out: (s) => console.log(s),
+    err: (s) => console.error(s),
+    render: (request, options) => render.run(request, options),
+    progress: (done) => {
+      const percent = Math.floor(done * 100);
+      if (!tty || percent === shown) return;
+      shown = percent;
+      process.stderr.write(`\r${percent}%`);
+    },
+  });
+  if (shown >= 0) process.stderr.write("\r\x1b[K");
+  // app.exit() does not wait for output still on its way to the terminal.
+  await new Promise((done) => process.stdout.write("", done));
+  await new Promise((done) => process.stderr.write("", done));
+  app.exit(code);
+};
+
+const cliArg = process.argv.find((a) => a.startsWith(CLI_ARG));
+if (cliArg) {
+  runCliMode(cliArg.slice(CLI_ARG.length)).catch((error) => {
+    console.error(error);
+    app.exit(1);
+  });
+} else {
+  app.on("window-all-closed", () => {
+    if (process.platform !== "darwin") app.quit();
+  });
+  main().catch((error) => {
+    console.error("Riocomposer failed to start", error);
+    app.quit();
+  });
+}

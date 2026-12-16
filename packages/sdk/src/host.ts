@@ -2,6 +2,11 @@ import type { Disposable } from "./common/disposable";
 import type { ExtensionInfo } from "./common/extension";
 import type { FileSystem } from "./common/fs";
 import type { RiocomposerPaths } from "./common/paths";
+import type {
+  RenderOptions,
+  RenderRequest,
+  RenderResult,
+} from "./common/render";
 
 export type { Disposable } from "./common/disposable";
 export type {
@@ -12,6 +17,13 @@ export type {
   FileType,
 } from "./common/fs";
 export type { RiocomposerPaths } from "./common/paths";
+export type {
+  RenderedFrame,
+  RenderOptions,
+  RenderOutput,
+  RenderRequest,
+  RenderResult,
+} from "./common/render";
 
 /** JSON Schema describing a tool's parameters (TypeBox schemas qualify). */
 export type JsonSchema = Record<string, unknown>;
@@ -80,6 +92,14 @@ export type HostContext = {
   };
   fs: FileSystem;
   log: Logger;
+  /**
+   * Draws a project in a hidden window with the same compositor as the
+   * viewport, and writes a video or returns pictures.
+   */
+  render(
+    request: RenderRequest,
+    options?: RenderOptions,
+  ): Promise<RenderResult>;
   /** How Riocomposer was started: its command-line arguments, e.g. `--workspace=/path` from `rio <folder>`. */
   launch: { args: readonly string[] };
 };

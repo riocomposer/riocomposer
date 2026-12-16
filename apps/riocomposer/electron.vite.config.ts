@@ -17,7 +17,10 @@ export default defineConfig({
   preload: {
     build: {
       rollupOptions: {
-        input: { index: resolve(__dirname, "src/preload/index.ts") },
+        input: {
+          index: resolve(__dirname, "src/preload/index.ts"),
+          render: resolve(__dirname, "src/preload/render.ts"),
+        },
         output: { format: "cjs", entryFileNames: "[name].cjs" },
       },
     },
@@ -27,7 +30,10 @@ export default defineConfig({
     plugins: [react(), tailwindcss()],
     build: {
       rollupOptions: {
-        input: { index: resolve(__dirname, "src/renderer/index.html") },
+        input: {
+          index: resolve(__dirname, "src/renderer/index.html"),
+          render: resolve(__dirname, "src/renderer/render.html"),
+        },
       },
     },
   },

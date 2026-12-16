@@ -2,7 +2,10 @@ import type { StatusItemProps } from "@riocomposer/sdk";
 import { cn } from "@riocomposer/ui";
 import {
   CircleAlert,
+  CircleCheck,
+  CircleX,
   FolderTree,
+  LoaderCircle,
   ShieldAlert,
   TriangleAlert,
 } from "lucide-react";
@@ -73,6 +76,42 @@ export const ProblemsStatus = ({ ctx }: StatusItemProps) => {
         className={cn("ml-1", warnings > 0 && "text-warning")}
       />{" "}
       {warnings}
+    </button>
+  );
+};
+
+/** The export running now (click to cancel), or how the last one went (click to show the file). */
+export const ExportStatus = ({ ctx }: StatusItemProps) => {
+  const { state, run } = useRio(ctx);
+  const status = state?.export;
+  if (!status) return null;
+  const file = status.path.split("/").pop();
+  if (status.state === "running")
+    return (
+      <button
+        type="button"
+        className={item}
+        title={`Exporting to ${status.path}. Click to cancel.`}
+        onClick={() => run("rio.cancelExport")}
+      >
+        <LoaderCircle size={12} className="animate-spin" /> Exporting{" "}
+        {status.project} {Math.round(status.done * 100)}%
+      </button>
+    );
+  if (status.state === "failed")
+    return (
+      <span className={cn(item, "cursor-default")} title={status.message}>
+        <CircleX size={12} className="text-destructive" /> Export failed
+      </span>
+    );
+  return (
+    <button
+      type="button"
+      className={item}
+      title={`${status.path}: click to show it in its folder`}
+      onClick={() => void ctx.shell.showItemInFolder(status.path)}
+    >
+      <CircleCheck size={12} className="text-success" /> {file}
     </button>
   );
 };

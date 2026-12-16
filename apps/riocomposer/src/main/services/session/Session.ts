@@ -24,6 +24,7 @@ import { ExtensionHost } from "../extensions/ExtensionHost";
 import type { LocalFileSystem } from "../fs/LocalFileSystem";
 import { checkPath, contractHome, expandHome } from "../fs/paths";
 import { prompts, renderPrompt } from "../prompts/prompts";
+import type { RenderService } from "../render/RenderService";
 import { JsonFile } from "../store/JsonFile";
 import type { SecretStore } from "../store/SecretStore";
 import type { SettingsService } from "../store/SettingsService";
@@ -39,6 +40,7 @@ export type SessionDeps = {
   secrets: SecretStore;
   settings: SettingsService;
   launchArgs: readonly string[];
+  render: RenderService;
 };
 
 /**
@@ -115,6 +117,7 @@ export class Session {
         host: builtinHostExtensions[builtin.id],
       })),
       launchArgs: deps.launchArgs,
+      render: deps.render,
       promptSecret: (title) =>
         this.server.requestRenderer("dialogs.input", title, { secret: true }),
       onEvent: (extensionId, event, payload) =>

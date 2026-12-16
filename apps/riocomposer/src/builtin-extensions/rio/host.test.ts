@@ -26,6 +26,9 @@ const context = (args: string[]): HostContext => {
     fs: new LocalFileSystem(),
     log: { info() {}, warn() {}, error() {} },
     launch: { args },
+    render: async () => {
+      throw new Error("No rendering in tests.");
+    },
   };
 };
 
