@@ -179,6 +179,21 @@ export const isBinding = (value: unknown): value is Binding =>
   !Array.isArray(value) &&
   "bind" in value;
 
+/** JSON Schemas of the parts of a timeline, for describing operations' arguments (e.g. to a model). */
+export const partJsonSchemas = () => {
+  const of = (schema: z.ZodType) =>
+    z.toJSONSchema(schema, { io: "input", unrepresentable: "any" }) as Record<
+      string,
+      unknown
+    >;
+  return {
+    time: of(TimeSchema),
+    clip: of(ClipSchema),
+    marker: of(MarkerSchema),
+    track: of(TrackSchema.partial({ clips: true })),
+  };
+};
+
 /** JSON Schemas of the Rio files, for editors (`$schema`) and for the agent. */
 export const jsonSchemas = (): Record<FileKind, Record<string, unknown>> => ({
   workspace: z.toJSONSchema(WorkspaceSchema, { io: "input" }) as Record<

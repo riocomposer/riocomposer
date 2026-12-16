@@ -24,6 +24,7 @@ export type ExtensionHostDeps = {
   secrets: SecretStore;
   storage: StorageService;
   builtins: BuiltinExtension[];
+  launchArgs: readonly string[];
   promptSecret: (title: string) => Promise<string | undefined>;
   onEvent: (extensionId: string, event: string, payload: unknown) => void;
 };
@@ -112,6 +113,7 @@ export class ExtensionHost {
       },
       fs: this.deps.fs,
       log: { info: log("info"), warn: log("warn"), error: log("error") },
+      launch: { args: this.deps.launchArgs },
     };
     for (const disposable of (await host.activate(ctx)) ?? []) own(disposable);
   }

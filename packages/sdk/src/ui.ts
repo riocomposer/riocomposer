@@ -118,6 +118,12 @@ export type DialogsApi = {
     options?: { placeholder?: string; defaultValue?: string; secret?: boolean },
   ): Promise<string | undefined>;
   select(title: string, options: string[]): Promise<string | undefined>;
+  /** The system's file or folder dialog. Resolves to the chosen path (`~/…` inside the home folder), or undefined. */
+  pickPath(options: {
+    kind: "folder" | "file";
+    title?: string;
+    defaultPath?: string;
+  }): Promise<string | undefined>;
   /**
    * The command-palette list: a searchable list in a modal. Pass the items, or a
    * promise of them, and placeholders show until they arrive. Resolves with the

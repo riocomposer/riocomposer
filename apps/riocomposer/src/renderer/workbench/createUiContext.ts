@@ -178,6 +178,7 @@ export const createUiContext = (
       confirm: (title, message) => workbench.dialogs.confirm(title, message),
       input: (title, options) => workbench.dialogs.input(title, options),
       select: (title, options) => workbench.dialogs.select(title, options),
+      pickPath: (options) => connection.invoke("dialogs.pickPath", options),
       pick: async (placeholder, items) => {
         const picked = await workbench.dialogs.pick(placeholder, items);
         return (

@@ -52,6 +52,7 @@ export {
   MarkerSchema,
   type ProjectFile,
   ProjectSchema,
+  partJsonSchemas,
   type Time,
   type TimedWord,
   TimedWordsSchema,

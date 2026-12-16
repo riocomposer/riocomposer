@@ -46,6 +46,11 @@ export class History {
     };
   }
 
+  /** Forgets the last change without undoing it, e.g. when it could not be saved. */
+  discardLast(): void {
+    this.done.pop();
+  }
+
   get canUndo(): boolean {
     return this.done.length > 0;
   }

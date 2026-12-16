@@ -8,6 +8,7 @@ import {
   shell,
   WebContentsView,
 } from "electron";
+import { builtinHostExtensions } from "../../../builtin-extensions/host";
 import { BUILTIN_EXTENSIONS } from "../../../builtin-extensions/manifest";
 import { MAIN_CHAT } from "../../../common/agentChats";
 import type { Settings } from "../../../common/host-contract";
@@ -37,6 +38,7 @@ export type SessionDeps = {
   storage: StorageService;
   secrets: SecretStore;
   settings: SettingsService;
+  launchArgs: readonly string[];
 };
 
 /**
@@ -108,7 +110,11 @@ export class Session {
       fs: deps.fs,
       secrets: deps.secrets,
       storage: deps.storage,
-      builtins: [...BUILTIN_EXTENSIONS],
+      builtins: BUILTIN_EXTENSIONS.map((builtin) => ({
+        ...builtin,
+        host: builtinHostExtensions[builtin.id],
+      })),
+      launchArgs: deps.launchArgs,
       promptSecret: (title) =>
         this.server.requestRenderer("dialogs.input", title, { secret: true }),
       onEvent: (extensionId, event, payload) =>

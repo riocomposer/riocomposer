@@ -80,6 +80,8 @@ export type HostContext = {
   };
   fs: FileSystem;
   log: Logger;
+  /** How Riocomposer was started: its command-line arguments, e.g. `--workspace=/path` from `rio <folder>`. */
+  launch: { args: readonly string[] };
 };
 
 export type HostExtension = {

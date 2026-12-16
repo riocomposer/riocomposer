@@ -23,7 +23,7 @@ type PickerItem = Omit<MenuItem, "onExecute" | "star"> & {
  * Promise-based dialogs usable outside React (by extensions and by the
  * agent). Bound to the ModalProvider by <DialogServiceBridge/>.
  */
-export class DialogService implements DialogsApi {
+export class DialogService implements Omit<DialogsApi, "pickPath"> {
   private modal: UseModalResult | undefined;
   private inputCancellations = new Map<string, () => void>();
 

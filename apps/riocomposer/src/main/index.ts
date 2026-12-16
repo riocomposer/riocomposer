@@ -68,6 +68,7 @@ const main = async () => {
     storage: new StorageService(paths.storage),
     secrets,
     settings: rootSettings,
+    launchArgs: process.argv,
   });
 
   installApplicationMenu();

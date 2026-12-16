@@ -11,6 +11,11 @@ export const BUILTIN_EXTENSIONS = [
     description: "The view you start in, filled with widgets you choose",
   },
   {
+    id: "rio",
+    displayName: "Rio",
+    description: "Workspaces, projects and their timelines",
+  },
+  {
     id: "chat",
     displayName: "Agent Chat",
     description: "Talk to the pi agent",
