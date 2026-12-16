@@ -1,0 +1,157 @@
+import {
+  type Layer,
+  type ModuleDefinition,
+  TRANSFORM_KEYS,
+} from "@riocomposer/timeline";
+
+export type ModuleLookup = (id: string) => ModuleDefinition | undefined;
+
+export type Transform = {
+  x: number;
+  y: number;
+  scale: number;
+  rotation: number;
+  opacity: number;
+};
+
+export type PlannedEffect = {
+  module: string;
+  def: ModuleDefinition;
+  params: Record<string, unknown>;
+};
+
+/** What the compositor does with one layer, decided before any drawing. */
+export type PlannedLayer = {
+  clipId: string;
+  module: string;
+  def: ModuleDefinition;
+  /** Params with defaults applied, the transform taken out. */
+  params: Record<string, unknown>;
+  transform: Transform;
+  effects: PlannedEffect[];
+  /** Same key as last time → reuse the layer's picture, no drawing or upload. */
+  key: string;
+  assets: string[];
+  time: number;
+  progress: number;
+  duration: number;
+  transition?: {
+    module: string;
+    def: ModuleDefinition;
+    progress: number;
+    params: Record<string, unknown>;
+    from: PlannedLayer;
+  };
+};
+
+export type FramePlan = { layers: PlannedLayer[]; missing: string[] };
+
+const IDENTITY: Transform = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 };
+
+const withDefaults = (
+  def: ModuleDefinition,
+  params: Record<string, unknown>,
+): Record<string, unknown> => {
+  const parsed = def.params.safeParse(params);
+  return parsed.success ? (parsed.data as Record<string, unknown>) : params;
+};
+
+/**
+ * Decides how to draw a frame: which module draws each layer, its params,
+ * its transform (applied on the GPU), and the cache key of its picture. A
+ * layer that only moves, scales, rotates or fades keeps its key, so it is
+ * drawn once and then only placed.
+ */
+export const planFrame = (
+  layers: Layer[],
+  lookup: ModuleLookup,
+  readyAssets: (src: string) => boolean = () => true,
+): FramePlan => {
+  const missing = new Set<string>();
+
+  const plan = (layer: Layer): PlannedLayer | undefined => {
+    const def = lookup(layer.module);
+    if (!def) {
+      missing.add(layer.module);
+      return undefined;
+    }
+    const all = withDefaults(def, layer.params);
+    const transform: Transform = { ...IDENTITY };
+    const params: Record<string, unknown> = {};
+    const moves = def.kind === "visual" || def.kind === "generator";
+    for (const [name, value] of Object.entries(all)) {
+      if (
+        moves &&
+        (TRANSFORM_KEYS as string[]).includes(name) &&
+        typeof value === "number"
+      )
+        transform[name as keyof Transform] = value;
+      else params[name] = value;
+    }
+    const effects: PlannedEffect[] = [];
+    for (const effect of layer.effects ?? []) {
+      const effectDef = lookup(effect.module);
+      if (!effectDef?.shader) {
+        missing.add(effect.module);
+        continue;
+      }
+      effects.push({
+        module: effect.module,
+        def: effectDef,
+        params: withDefaults(effectDef, effect.params),
+      });
+    }
+    const assets = def.assets?.(all as never) ?? [];
+    const key = JSON.stringify([
+      layer.module,
+      params,
+      def.dynamic ? layer.localTime : null,
+      effects.map((e) => [e.module, e.params]),
+      assets.map((src) => [src, readyAssets(src)]),
+    ]);
+    const planned: PlannedLayer = {
+      clipId: layer.clipId,
+      module: layer.module,
+      def,
+      params,
+      transform,
+      effects,
+      key,
+      assets,
+      time: layer.localTime,
+      progress: layer.progress,
+      duration: layer.duration,
+    };
+    if (layer.transition) {
+      const tdef = lookup(layer.transition.module);
+      const from = plan(layer.transition.from);
+      if (!tdef?.shader) missing.add(layer.transition.module);
+      else if (from) {
+        planned.transition = {
+          module: layer.transition.module,
+          def: tdef,
+          progress: layer.transition.progress,
+          params: withDefaults(tdef, layer.transition.params),
+          from,
+        };
+      }
+    }
+    return planned;
+  };
+
+  const planned = layers
+    .map(plan)
+    .filter((l): l is PlannedLayer => l !== undefined);
+  return { layers: planned, missing: [...missing] };
+};
+
+/** Every asset a plan needs loaded before it is drawn. */
+export const planAssets = (plan: FramePlan): string[] => {
+  const out = new Set<string>();
+  const visit = (l: PlannedLayer) => {
+    for (const a of l.assets) out.add(a);
+    if (l.transition) visit(l.transition.from);
+  };
+  plan.layers.forEach(visit);
+  return [...out];
+};
