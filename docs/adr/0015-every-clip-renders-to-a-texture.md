@@ -1,6 +1,6 @@
 # 0015. Every clip renders to a texture; HTML is a first-class backend
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-15
 - Amends: 0008 (which listed the HTML backend as "later")
 

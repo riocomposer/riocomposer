@@ -1,6 +1,6 @@
 # 0016. HTML clips render in-process with HTML-in-canvas
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-15
 - Evidence: [compositor spike](../spikes/2026-12-15-compositor-spike.md)
 

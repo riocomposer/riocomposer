@@ -1,6 +1,6 @@
 # 0009. How shaders are supported
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-15
 
 ## Context

@@ -1,6 +1,6 @@
 # 0006. Parameters are value, keyframes or binding
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-15
 
 ## Context

@@ -1,0 +1,25 @@
+# Rio roadmap
+
+The one place to see where Rio is going and how far it has come. Update it when a milestone starts, finishes or changes.
+
+- **Why and how:** [architecture design](superpowers/specs/2026-12-15-rio-architecture-design.md) and [ADRs](adr/README.md).
+- **Each milestone** gets its own design (`docs/superpowers/specs/`) and plan (`docs/superpowers/plans/`) when it starts, and ADRs for any decision it makes.
+- **Each milestone ends with a HyperFrames comparison** ([how](benchmarks/README.md)). A milestone is not done until its comparison is written in `docs/benchmarks/`. If Rio falls behind on something the milestone targets, the next step is fixing that, not the next milestone.
+
+Status: ✅ done · 🔨 in progress · ⏳ next · ○ later
+
+| # | Milestone | Status | What it delivers | HyperFrames comparison at the end |
+|---|---|---|---|---|
+| M0 | Direction | ✅ 2026-12-15 | Architecture design, ADRs 0001–0016, compositor spike | [Baseline](benchmarks/2026-12-15-m0-baseline.md): render speed and determinism of the spike vs `hyperframes render` |
+| M1 | Foundations | ⏳ | Open a workspace; `*.rio.json` format + schema; `packages/timeline` (`evaluate`, undoable operations); operations as commands; module contract + loading + trust | B1 described as a Rio file; **edit test E1–E4 through commands and file edits** (no UI yet) |
+| M2 | Editor | ○ | Viewport (compositor), timeline, inspector; built-in text, image, shape; HTML clips (ADR 0016); a few transitions | **B1 + B2 (no narration) made in both**; full edit test E1–E8; render speed; preview fps |
+| M3 | Narration and audio | ○ | TTS with your own provider, word timestamps, word anchors; audio playback; export with audio | B2 with narration; **E9 (rewrite a line: does everything after it follow?)**; voice cost |
+| M4 | Agent workflow | ○ | Workspace skills; storyboard view + Approve; "draft an explainer from `script.md`" | **Same brief to Framey and to Rio's agent**: first-draft quality, time, number of corrections |
+| M5 | Video and effects | ○ | Video clips (WebCodecs, exact frames); transition and effect library; reusable workspace modules | B3 with footage; E10–E12 (effects on any layer, fix-once reuse) |
+| M6 | Generation | ○ | Image/video/music providers with your own keys, local fallbacks, lock file, regenerate | **Proving milestone:** B3 complete in both; provider freedom; cost per video |
+| M7 | Characters | ○ | Characters, lip-sync, drawn instructions for the agent | B4 (a character scene) in both |
+
+## Right now
+
+- **M1 Foundations** is next: start with its design conversation, then its plan.
+- Open from M0: an HTML-clip fallback for Linux and software GPUs (ADR 0016) is owed before Rio ships outside macOS/Windows; it belongs to M2.

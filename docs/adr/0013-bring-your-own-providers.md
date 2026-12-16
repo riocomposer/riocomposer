@@ -1,6 +1,6 @@
 # 0013. Bring-your-own providers
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-15
 
 ## Context

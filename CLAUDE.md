@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-**Where Rio is going:** Riocomposer is becoming Rio, an AI video editor. Read `docs/adr/` (architecture decisions, indexed in its README) before changing the architecture, and add an ADR when you decide something a future reader would question. The full design is `docs/superpowers/specs/2026-12-15-rio-architecture-design.md`.
+**Where Rio is going:** Riocomposer is becoming Rio, an AI video editor. `docs/ROADMAP.md` says what milestone we are on and what's next; update it as milestones move. Read `docs/adr/` (architecture decisions, indexed in its README) before changing the architecture, and add an ADR when you decide something a future reader would question. Every milestone ends with a HyperFrames comparison in `docs/benchmarks/`. The full design is `docs/superpowers/specs/2026-12-15-rio-architecture-design.md`.
 
 ## What this repo is
 
