@@ -46,10 +46,11 @@ const Shell = () => {
   const activeExists = views.some((view) => view.id === activeId);
   const active = layout.views[activeId];
 
-  // A view gets its state from its template the first time it is shown.
+  // A view gets its state from its template the first time it is shown, and
+  // a newer template when it has one and the user never rearranged the view.
   useEffect(() => {
-    if (activeExists && !active) workbench.layout.ensureView(activeId);
-  }, [workbench, activeId, activeExists, active]);
+    if (activeExists) workbench.layout.ensureView(activeId);
+  }, [workbench, activeId, activeExists]);
 
   // Views stay mounted once visited, so switching never restarts their widgets.
   const [visited, setVisited] = useState<string[]>([]);
