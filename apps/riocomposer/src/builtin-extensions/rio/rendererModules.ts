@@ -8,6 +8,8 @@ const loaded = new Map<string, { code: string; def: ModuleDefinition }>();
 
 export type ProjectModules = {
   lookup: (id: string) => ModuleDefinition | undefined;
+  /** Every module id the project can use. */
+  ids: string[];
   version: string;
 };
 
@@ -19,6 +21,7 @@ export const useProjectModules = (
 ): ProjectModules => {
   const [modules, setModules] = useState<ProjectModules>({
     lookup: (id) => BUILTIN_MODULES[id],
+    ids: Object.keys(BUILTIN_MODULES),
     version: "builtin",
   });
   useEffect(() => {
@@ -53,7 +56,13 @@ export const useProjectModules = (
       setModules((current) =>
         current.version === version
           ? current
-          : { lookup: (id) => own.get(id) ?? BUILTIN_MODULES[id], version },
+          : {
+              lookup: (id) => own.get(id) ?? BUILTIN_MODULES[id],
+              ids: [
+                ...new Set([...Object.keys(BUILTIN_MODULES), ...own.keys()]),
+              ],
+              version,
+            },
       );
     })();
     return () => {

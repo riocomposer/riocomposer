@@ -21,7 +21,7 @@ Status: ✅ done · 🔨 in progress · ⏳ next · ○ later
 
 ## Right now
 
-- **M1 Foundations** is done. **M2 Editor** is in progress ([design](superpowers/specs/2026-12-16-m2-editor-design.md), [plan](superpowers/plans/2026-12-16-m2-editor.md)): viewport, editable timeline, inspector, cues and `follow` (ADR 0024), the VS Code layout (0025) and rendering (0026: `rio render`/`rio snapshot`, Export, the agent's `rio_look`) work. Next: adjustment clips and transitions, clips coloured by kind, HTML clips, then the M2 comparison.
+- **M1 Foundations** is done. **M2 Editor** is in progress ([design](superpowers/specs/2026-12-16-m2-editor-design.md), [plan](superpowers/plans/2026-12-16-m2-editor.md)): viewport, editable timeline, inspector, cues and `follow` (ADR 0024), the VS Code layout (0025) and rendering (0026: `rio render`/`rio snapshot`, Export, the agent's `rio_look`) work. Adjustment clips, transitions in the Inspector and clips coloured by kind are in (0027). Next: HTML clips, then the M2 comparison.
 - Decided on 2026-12-16 (ADRs 0021–0024): Rio's features come from extensions; slow or paid work runs as steps recorded in a lock; expensive outputs stay raw and markers and cues are derived live; markers carry cues that clips follow.
 - Open from M0: an HTML-clip fallback for Linux and software GPUs (ADR 0016) is owed before Rio ships outside macOS/Windows; it belongs to M2.
 - M1's reference case for markers: a voice-over says "Brazil", and a world map focuses on Brazil at that word; rewriting the line must keep them in sync (ADR 0017, edit test E9).

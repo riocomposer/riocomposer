@@ -30,3 +30,4 @@ One file per decision, numbered, never rewritten. A changed decision gets a new 
 | [0024](0024-cues-and-follow.md) | Markers can carry cues; a clip follows them, and its module moves between them | Accepted |
 | [0025](0025-vscode-layout.md) | The window is laid out like VS Code: four parts of tabs | Accepted |
 | [0026](0026-render-in-hidden-windows.md) | Rendering runs in hidden windows of the app, for the CLI, export and the agent | Accepted |
+| [0027](0027-adjustment-clips.md) | An effect module used as a clip is an adjustment clip | Accepted |

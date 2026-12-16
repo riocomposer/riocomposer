@@ -197,6 +197,26 @@ const vignette = defineModule({
   }`,
 });
 
+const grade = defineModule({
+  kind: "effect",
+  title: "Grade",
+  description:
+    "Colour grade: saturation (0 is black and white), brightness and contrast. As a clip, it grades every track below it.",
+  params: z.object({
+    saturation: z.number().min(0).max(3).default(1),
+    brightness: z.number().min(-1).max(1).default(0),
+    contrast: z.number().min(0).max(3).default(1),
+  }),
+  shader: `void main() {
+    vec4 c = texture(u0, uv);
+    vec3 rgb = c.a > 0.0 ? c.rgb / c.a : c.rgb;
+    float luma = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+    rgb = mix(vec3(luma), rgb, uSaturation);
+    rgb = (rgb - 0.5) * uContrast + 0.5 + uBrightness;
+    o = vec4(clamp(rgb, 0.0, 1.0) * c.a, c.a);
+  }`,
+});
+
 /** The modules every workspace has. */
 export const BUILTIN_MODULES: Record<string, ModuleDefinition> = {
   rect: rect as unknown as ModuleDefinition,
@@ -207,4 +227,5 @@ export const BUILTIN_MODULES: Record<string, ModuleDefinition> = {
   slide: slide as unknown as ModuleDefinition,
   blur: blur as unknown as ModuleDefinition,
   vignette: vignette as unknown as ModuleDefinition,
+  grade: grade as unknown as ModuleDefinition,
 };

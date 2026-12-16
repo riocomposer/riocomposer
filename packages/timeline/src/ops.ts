@@ -1,11 +1,13 @@
 import { formatPath } from "./diagnostics";
 import {
   type Clip,
+  type Effect,
   type Marker,
   type Time,
   type Timeline,
   TimelineSchema,
   type Track,
+  type Transition,
 } from "./schema";
 
 /** Every way to change a timeline. Editor gestures, commands and the agent all go through these. */
@@ -25,6 +27,10 @@ export type TimelineOp =
         start?: Time;
         duration?: number;
         module?: string;
+        /** null removes it. */
+        transition?: Transition | null;
+        /** null or [] removes them. */
+        effects?: Effect[] | null;
         trackId?: string;
         index?: number;
       };
@@ -145,16 +151,20 @@ const apply = (timeline: Timeline, op: TimelineOp): OpResult => {
     case "updateClip": {
       const found = findClip(timeline, op.clipId);
       const { trackId, index, ...fields } = op.changes;
-      const updated: Clip = { ...found.clip, ...fields };
+      const updated = { ...found.clip, ...fields } as Record<string, unknown>;
       const previous: Record<string, unknown> = {};
-      for (const key of Object.keys(fields))
-        previous[key] = found.clip[key as keyof Clip];
+      for (const key of Object.keys(fields)) {
+        previous[key] = found.clip[key as keyof Clip] ?? null;
+        const value = updated[key];
+        if (value === null || (Array.isArray(value) && value.length === 0))
+          delete updated[key];
+      }
       const moving =
         (trackId !== undefined && trackId !== found.track.id) ||
         (index !== undefined && index !== found.clipIndex);
       if (!moving) {
         const clips = found.track.clips.map((c, i) =>
-          i === found.clipIndex ? updated : c,
+          i === found.clipIndex ? (updated as Clip) : c,
         );
         return {
           timeline: withTrack(timeline, found.trackIndex, {
@@ -173,7 +183,7 @@ const apply = (timeline: Timeline, op: TimelineOp): OpResult => {
       return {
         timeline: withTrack(removed, target, {
           ...targetTrack,
-          clips: insertAt(targetTrack.clips, updated, index),
+          clips: insertAt(targetTrack.clips, updated as Clip, index),
         }),
         inverse: {
           op: "updateClip",

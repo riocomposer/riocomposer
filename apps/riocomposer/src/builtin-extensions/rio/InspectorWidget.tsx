@@ -122,10 +122,21 @@ type ClipFormsProps = {
   clip: Clip;
   def: ModuleDefinition;
   values: Record<string, unknown>;
+  /** Transition modules the clip can arrive with. */
+  transitions: string[];
   run: (command: string, args?: unknown) => Promise<unknown>;
 };
 
-const ClipForms = ({ project, clip, def, values, run }: ClipFormsProps) => {
+const NO_TRANSITION = "none";
+
+const ClipForms = ({
+  project,
+  clip,
+  def,
+  values,
+  transitions,
+  run,
+}: ClipFormsProps) => {
   const span = project.clips[clip.id];
   const fps = project.file?.fps ?? 30;
   const raw = clip.params ?? {};
@@ -176,6 +187,46 @@ const ClipForms = ({ project, clip, def, values, run }: ClipFormsProps) => {
     },
   });
 
+  const transition = useSchemaForm({
+    schema: schema.object({
+      module: schema
+        .string()
+        .withMetadata({
+          label: "arrives with",
+          description:
+            "How this clip appears over the clip before it on its track.",
+          renderer: "select",
+          options: [NO_TRANSITION, ...transitions].map((value) => ({
+            value,
+            label: value,
+          })),
+        })
+        .optional(),
+      duration: schema.number().withMetadata({ label: "over (s)" }).optional(),
+    }),
+    mode: "patch",
+    initialValues: {
+      module: clip.transition?.module ?? NO_TRANSITION,
+      duration: clip.transition?.duration ?? 0.5,
+    },
+    onSubmit: () => undefined,
+    onPatch: async (name, value) => {
+      const module =
+        name === "module" ? String(value) : clip.transition?.module;
+      const duration =
+        name === "duration" ? Number(value) : clip.transition?.duration;
+      if (name === "duration" && !(Number(value) > 0))
+        throw new Error("Enter a number of seconds above 0.");
+      if (name === "duration" && !clip.transition) return;
+      await run("timeline.setTransition", {
+        project: project.name,
+        clipId: clip.id,
+        module: module === NO_TRANSITION ? undefined : module,
+        duration,
+      });
+    },
+  });
+
   const params = useSchemaForm({
     schema: paramSchema,
     mode: "patch",
@@ -217,6 +268,16 @@ const ClipForms = ({ project, clip, def, values, run }: ClipFormsProps) => {
           <SchemaFormBody form={timing} />
         </SchemaForm>
       </section>
+      {def.kind !== "effect" && (
+        <section>
+          <h3 className="mb-1 text-muted-foreground text-xs uppercase">
+            Transition
+          </h3>
+          <SchemaForm form={transition}>
+            <SchemaFormBody form={transition} />
+          </SchemaForm>
+        </section>
+      )}
       <section>
         <h3 className="mb-1 text-muted-foreground text-xs uppercase">Params</h3>
         <SchemaForm form={params}>
@@ -275,6 +336,9 @@ export const InspectorWidget = ({ ctx }: WidgetProps) => {
           clip={clip}
           def={def}
           values={keyframedValues}
+          transitions={modules.ids.filter(
+            (id) => modules.lookup(id)?.kind === "transition",
+          )}
           run={run}
         />
       ) : (

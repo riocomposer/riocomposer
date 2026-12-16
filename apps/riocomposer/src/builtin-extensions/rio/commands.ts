@@ -126,6 +126,73 @@ export const registerRioCommands = (
         return { markerId: marker.id };
       },
     }),
+    ctx.commands.register<
+      {
+        project?: string;
+        module?: string;
+        at?: number;
+        duration?: number;
+        params?: Record<string, unknown>;
+      },
+      unknown
+    >({
+      id: "timeline.addAdjustment",
+      title: "Add Adjustment Clip at Playhead",
+      category,
+      description:
+        'Adds an adjustment clip: an effect module (default "grade") that filters every track below it while it lasts. It goes on the front track, at the playhead or "at", for "duration" seconds (default 3); a new "adjust" track is made if the front track has a clip there. Returns its id.',
+      approval: "agent",
+      args: {
+        type: "object",
+        properties: {
+          project: PROJECT,
+          module: { type: "string", description: "An effect module." },
+          at: { type: "number", minimum: 0 },
+          duration: { type: "number", exclusiveMinimum: 0 },
+          params: { type: "object" },
+        },
+      },
+      describe: (a) =>
+        `Add a ${a?.module ?? "grade"} adjustment at ${Number((a?.at ?? editorState.get().time).toFixed(2))}s`,
+      execute: async (args = {}) => {
+        const view = await call("project", args.project);
+        const at = args.at ?? editorState.get().time;
+        const duration = args.duration ?? 3;
+        const module = args.module ?? "grade";
+        let n = 1;
+        while (view.clips[`${module}${n}`] !== undefined) n++;
+        const id = `${module}${n}`;
+        const tracks = view.timeline?.tracks ?? [];
+        const front = tracks[tracks.length - 1];
+        const free = front?.clips.every((c) => {
+          const span = view.clips[c.id];
+          return !span || span.end <= at || span.start >= at + duration;
+        });
+        let trackId = front?.id;
+        if (!free) {
+          let t = 1;
+          trackId = "adjust";
+          while (tracks.some((tr) => tr.id === trackId))
+            trackId = `adjust${++t}`;
+          await ctx.commands.execute("timeline.addTrack", {
+            project: view.name,
+            track: { id: trackId, name: "adjust" },
+          });
+        }
+        await ctx.commands.execute("timeline.insertClip", {
+          project: view.name,
+          trackId,
+          clip: {
+            id,
+            module,
+            start: Number(at.toFixed(3)),
+            duration,
+            ...(args.params ? { params: args.params } : {}),
+          },
+        });
+        return { clipId: id, trackId };
+      },
+    }),
     ctx.commands.register({
       id: "rio.play",
       title: "Play",
@@ -473,7 +540,7 @@ export const registerRioCommands = (
     op<{ project?: string; clipId: string; changes: never }>(
       "timeline.updateClip",
       "Update Clip",
-      "Moves, retimes or re-modules a clip, or moves it to another track.",
+      "Moves, retimes or re-modules a clip, moves it to another track, or sets its transition or effects.",
       {
         clipId: { type: "string" },
         changes: {
@@ -482,6 +549,14 @@ export const registerRioCommands = (
             start: parts.time,
             duration: { type: "number" },
             module: { type: "string" },
+            transition: {
+              anyOf: [parts.transition, { type: "null" }],
+              description: "null removes it.",
+            },
+            effects: {
+              anyOf: [{ type: "array", items: parts.effect }, { type: "null" }],
+              description: "Shader passes on the clip; null removes them.",
+            },
             trackId: { type: "string" },
             index: { type: "number" },
           },
@@ -490,6 +565,41 @@ export const registerRioCommands = (
       ["clipId", "changes"],
       (a) => ({ op: "updateClip", clipId: a.clipId, changes: a.changes }),
       (a) => `Change clip "${a.clipId}": ${JSON.stringify(a.changes)}`,
+    ),
+    op<{
+      project?: string;
+      clipId: string;
+      module?: string;
+      duration?: number;
+      params?: Record<string, unknown>;
+    }>(
+      "timeline.setTransition",
+      "Set Transition",
+      'How a clip arrives over the clip before it on its track: a transition module ("crossfade", "wipe", "slide", or a workspace one) lasting "duration" seconds from the clip\'s start. Omit module to remove it.',
+      {
+        clipId: { type: "string" },
+        module: { type: "string" },
+        duration: { type: "number", exclusiveMinimum: 0 },
+        params: { type: "object" },
+      },
+      ["clipId"],
+      (a) => ({
+        op: "updateClip",
+        clipId: a.clipId,
+        changes: {
+          transition: a.module
+            ? {
+                module: a.module,
+                duration: a.duration ?? 0.5,
+                ...(a.params ? { params: a.params as never } : {}),
+              }
+            : null,
+        },
+      }),
+      (a) =>
+        a.module
+          ? `Give clip "${a.clipId}" a ${a.duration ?? 0.5}s ${a.module}`
+          : `Remove the transition of clip "${a.clipId}"`,
     ),
     op<{ project?: string; clipId: string }>(
       "timeline.removeClip",

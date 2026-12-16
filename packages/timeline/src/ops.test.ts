@@ -44,6 +44,16 @@ const ops: TimelineOp[] = [
   { op: "updateClip", clipId: "title", changes: { start: 2, duration: 4 } },
   { op: "updateClip", clipId: "title", changes: { trackId: "bg", index: 0 } },
   {
+    op: "updateClip",
+    clipId: "title",
+    changes: { transition: { module: "crossfade", duration: 0.5 } },
+  },
+  {
+    op: "updateClip",
+    clipId: "title",
+    changes: { effects: [{ module: "blur", params: { radius: 4 } }] },
+  },
+  {
     op: "setParam",
     clipId: "sky",
     name: "color",
@@ -70,6 +80,24 @@ describe("applyOp", () => {
       expect(applyOp(timeline, inverse).timeline).toEqual(base);
     });
   }
+
+  it("removes a transition set to null, and undo brings it back", () => {
+    const withIt = applyOp(base, {
+      op: "updateClip",
+      clipId: "title",
+      changes: { transition: { module: "wipe", duration: 1 } },
+    }).timeline;
+    const { timeline, inverse } = applyOp(withIt, {
+      op: "updateClip",
+      clipId: "title",
+      changes: { transition: null },
+    });
+    const clip = timeline.tracks
+      .flatMap((t) => t.clips)
+      .find((c) => c.id === "title");
+    expect(clip && "transition" in clip).toBe(false);
+    expect(applyOp(timeline, inverse).timeline).toEqual(withIt);
+  });
 
   it("refuses a clip id that is taken, saying so", () => {
     expect(() =>

@@ -152,7 +152,8 @@ export const checkProject = (project: LoadedProject): Diagnostic[] => {
       checkUse(
         clip.module,
         clip.params ?? {},
-        ["visual", "generator"],
+        // An effect as a clip filters every track below it (an adjustment clip).
+        ["visual", "generator", "effect"],
         path,
         `${path}.params`,
       );

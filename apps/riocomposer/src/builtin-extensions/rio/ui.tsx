@@ -26,6 +26,8 @@ A clip is { id, module, start, duration, params }. A time is seconds or an ancho
 
 Beats are markers with cues. A marker can carry a cue, e.g. { "id": "uk", "at": 9.2, "cue": { "focus": "GB" } } in the timeline, or Brazil{#brazil focus=BR} in script.md (on the spoken word). A param written { "follow": "cues", "transition"?: seconds, "initial"?: value } takes each cue's value for its name, in time order, arriving on the cue. To add a beat, add a marker with a cue; do not add keyframes.
 
+An effect module used as a clip is an adjustment clip: while it lasts it filters every track below it (timeline.addAdjustment; "grade" with saturation 0 is black and white, and its params can follow cues). A clip's "transition" is how it arrives over the clip before it on its track (timeline.setTransition), and its "effects" are shader passes on that clip alone.
+
 Change timelines with the timeline.* commands (each is undoable), or by editing the files; Rio checks every edit. Look before and after: rio.timeline shows a project as text (with "at", what is on screen at that second), rio.listModules shows modules and their params, rio.check lists every problem, and the rio_look tool shows you frames as the export draws them, so look at what you made before saying it is done. Fix every error you cause. rio.exportVideo writes the MP4 (to <project>/renders/ by default).`;
 
 export default defineUiExtension({
@@ -66,6 +68,11 @@ export default defineUiExtension({
       icon: GanttChart,
       defaultPart: "bottom",
       actions: [
+        {
+          command: "timeline.addAdjustment",
+          title: "Add Adjustment Clip (grades everything below it)",
+          icon: "blend",
+        },
         {
           command: "timeline.addMarker",
           title: "Add a marker at the playhead",

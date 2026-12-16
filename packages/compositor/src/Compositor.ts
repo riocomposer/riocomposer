@@ -7,6 +7,7 @@ import {
   planFrame,
   type Transform,
 } from "./plan";
+import { hexToRgba, moduleFragment, uniformName } from "./shaderSource";
 
 export type AssetLoader = (src: string) => Promise<ImageBitmap | undefined>;
 
@@ -58,41 +59,6 @@ out vec4 o;
 void main() { o = texture(u0, vUv) * uOpacity; }`;
 
 /** Shader modules get `uv` with (0, 0) at the top-left, whatever they draw into. */
-const moduleFragment = (body: string) => `#version 300 es
-precision highp float;
-uniform sampler2D u0;
-uniform sampler2D u1;
-uniform float uProgress;
-uniform float uTime;
-uniform vec2 uResolution;
-uniform bool uScreen;
-vec2 uv;
-out vec4 o;
-#define main rioMain
-${body}
-#undef main
-void main() {
-  uv = gl_FragCoord.xy / uResolution;
-  if (uScreen) uv.y = 1.0 - uv.y;
-  rioMain();
-}`;
-
-const uniformName = (param: string) =>
-  `u${param[0]?.toUpperCase()}${param.slice(1)}`;
-
-const hexToRgba = (
-  hex: string,
-): [number, number, number, number] | undefined => {
-  const m = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(hex);
-  if (!m?.[1]) return undefined;
-  let body = m[1];
-  if (body.length === 3) body = [...body].map((c) => c + c).join("");
-  if (body.length === 6) body += "ff";
-  const [r, g, b, a] = [0, 2, 4, 6].map(
-    (i) => Number.parseInt(body.slice(i, i + 2), 16) / 255,
-  ) as [number, number, number, number];
-  return [r * a, g * a, b * a, a];
-};
 
 /**
  * Draws evaluated frames with WebGL2. Each layer is drawn by its module into
@@ -257,11 +223,17 @@ export class Compositor {
     };
 
     const placed: {
-      source: Cached | Target;
+      source?: Cached | Target;
       transform?: Transform;
       content?: Cached;
+      /** An adjustment clip: its shader runs on everything placed before it. */
+      adjust?: PlannedLayer;
     }[] = [];
     for (const layer of plan.layers) {
+      if (layer.def.kind === "effect") {
+        if (layer.def.shader) placed.push({ adjust: layer });
+        continue;
+      }
       const pic = picture(layer);
       if (!layer.transition) {
         if (pic)
@@ -291,24 +263,48 @@ export class Compositor {
       placed.push({ source: out });
     }
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, this.width, this.height);
+    const whole = (target: Target) => ({
+      target,
+      width: this.width,
+      height: this.height,
+    });
+    const identity = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 };
+    // With an adjustment clip the frame is built offscreen, so the clip's
+    // shader can read everything below it.
+    let frame: Target | null = placed.some((p) => p.adjust)
+      ? this.frameTarget()
+      : null;
     const [r, g, b] = this.background;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, frame?.fb ?? null);
+    gl.viewport(0, 0, this.width, this.height);
     gl.clearColor(r, g, b, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
     for (const item of placed) {
-      if (item.content && item.transform)
-        this.place(item.content, item.transform, null);
-      else
-        this.place(
-          {
-            target: item.source as Target,
-            width: this.width,
-            height: this.height,
-          },
-          { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 },
-          null,
-        );
+      if (item.adjust && frame) {
+        const layer = item.adjust;
+        for (const pass of [layer, ...layer.effects]) {
+          const out = this.frameTarget();
+          this.shaderPass(
+            pass.module,
+            pass.def,
+            [frame.tex],
+            pass.params,
+            out,
+            layer.progress,
+            layer.time,
+          );
+          frame = out;
+        }
+      } else if (item.content && item.transform)
+        this.place(item.content, item.transform, frame);
+      else if (item.source)
+        this.place(whole(item.source as Target), identity, frame);
+    }
+    if (frame) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.clearColor(0, 0, 0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      this.place(whole(frame), identity, null);
     }
 
     for (const t of this.frameTargets.splice(0)) this.pool.push(t);
@@ -487,9 +483,9 @@ export class Compositor {
     let program: WebGLProgram;
     try {
       program = this.program(
-        `module:${id}`,
+        `module:${id}:${Object.keys(params).sort().join(",")}`,
         VERT_FULL,
-        moduleFragment(def.shader ?? ""),
+        moduleFragment(def.shader ?? "", params),
       );
     } catch (error) {
       console.error(`Shader of module "${id}" does not compile`, error);

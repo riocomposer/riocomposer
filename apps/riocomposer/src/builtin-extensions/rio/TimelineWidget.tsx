@@ -4,6 +4,7 @@ import { cn, ListSkeleton } from "@riocomposer/ui";
 import { Flag, Mic } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { editorState, useEditorState } from "./editorState";
+import { useProjectModules } from "./rendererModules";
 import { type DragMode, dragClip } from "./timelineDrag";
 import {
   clampZoom,
@@ -16,6 +17,32 @@ import {
   zoomFromDrag,
 } from "./timelineView";
 import { useRio } from "./useRio";
+
+/** A clip's colours by what its module does: an adjustment (an effect as a clip) is striped. */
+const clipLook = (kind: string | undefined, selected: boolean) => {
+  if (kind === undefined)
+    return {
+      className: cn(
+        "border-destructive border-dashed",
+        selected ? "bg-destructive/30" : "bg-destructive/10",
+      ),
+    };
+  if (kind === "effect")
+    return {
+      className: selected
+        ? "border-success bg-success/30"
+        : "border-success/50 bg-success/10 hover:bg-success/20",
+      style: {
+        backgroundImage:
+          "repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in oklab, var(--success) 22%, transparent) 6px 12px)",
+      },
+    };
+  return {
+    className: selected
+      ? "border-info bg-info/35"
+      : "border-info/40 bg-info/15 hover:bg-info/25",
+  };
+};
 
 /** Width of the column of track names, in pixels. */
 const NAMES = 132;
@@ -67,6 +94,7 @@ type RulerDrag = {
  */
 export const TimelineWidget = ({ ctx }: WidgetProps) => {
   const { state, project, error, run } = useRio(ctx);
+  const modules = useProjectModules(ctx, project?.name, project);
   const editor = useEditorState();
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [viewWidth, setViewWidth] = useState(0);
@@ -439,6 +467,8 @@ export const TimelineWidget = ({ ctx }: WidgetProps) => {
                   drag?.clip.id === clip.id ? result(drag).span : placed;
                 const selected = editor.selected === clip.id;
                 const anchored = typeof clip.start !== "number";
+                const kind = modules.lookup(clip.module)?.kind;
+                const look = clipLook(kind, selected);
                 return (
                   // biome-ignore lint/a11y/useSemanticElements: a clip is dragged, and holds its own resize handle
                   <div
@@ -447,16 +477,15 @@ export const TimelineWidget = ({ ctx }: WidgetProps) => {
                     tabIndex={0}
                     className={cn(
                       "absolute top-0 bottom-0 cursor-grab overflow-hidden whitespace-nowrap rounded border px-1.5 text-[11px] leading-8",
-                      selected
-                        ? "border-info bg-info/35"
-                        : "border-info/40 bg-info/15 hover:bg-info/25",
+                      look.className,
                       drag?.clip.id === clip.id && "cursor-grabbing opacity-90",
                     )}
                     style={{
+                      ...look.style,
                       left: px(live.start),
                       width: Math.max(4, px(live.end - live.start)),
                     }}
-                    title={`${clip.id} (${clip.module}) ${secs(live.start)} → ${secs(live.end)}${anchored ? `, starts at ${timeText(clip.start)} (⚓ moves with it)` : ""}. Drag to move, drag the right edge to change its length.`}
+                    title={`${clip.id} (${clip.module}${kind === "effect" ? ": an adjustment, filters every track below" : kind === undefined ? ": no such module" : ""}${clip.transition ? `, arrives with a ${clip.transition.duration}s ${clip.transition.module}` : ""}) ${secs(live.start)} → ${secs(live.end)}${anchored ? `, starts at ${timeText(clip.start)} (⚓ moves with it)` : ""}. Drag to move, drag the right edge to change its length.`}
                     onPointerDown={(e) => startDrag(e, clip, "move")}
                     onPointerMove={moveDrag}
                     onPointerUp={endDrag}
@@ -465,9 +494,14 @@ export const TimelineWidget = ({ ctx }: WidgetProps) => {
                     }
                   >
                     {clip.transition && (
+                      // The incoming clip's ramp over the outgoing one.
                       <span
-                        className="absolute top-0 bottom-0 left-0 bg-highlight/30"
-                        style={{ width: px(clip.transition.duration) }}
+                        className="absolute top-0 bottom-0 left-0 border-highlight/60 border-r"
+                        style={{
+                          width: px(clip.transition.duration),
+                          backgroundImage:
+                            "linear-gradient(to top right, color-mix(in oklab, var(--highlight) 45%, transparent) 50%, transparent 50%)",
+                        }}
                       />
                     )}
                     {/* The name stays in view while the clip's start is scrolled off to the left. */}

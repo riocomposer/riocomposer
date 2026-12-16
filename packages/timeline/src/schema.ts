@@ -264,6 +264,8 @@ export const partJsonSchemas = () => {
     time: of(TimeSchema),
     clip: of(ClipSchema),
     marker: of(MarkerSchema),
+    transition: of(TransitionSchema),
+    effect: of(EffectSchema),
     track: of(TrackSchema.partial({ clips: true })),
   };
 };
