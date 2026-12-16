@@ -73,6 +73,59 @@ export const registerRioCommands = (
         return { time: editorState.get().time };
       },
     }),
+    ctx.commands.register<{ zoom?: number | "fit" }, unknown>({
+      id: "rio.zoomTimeline",
+      title: "Zoom Timeline to Fit",
+      category,
+      description:
+        'Zooms the timeline: "fit" (the default) shows the whole project, a number is pixels per second.',
+      args: {
+        type: "object",
+        properties: {
+          zoom: {
+            oneOf: [{ const: "fit" }, { type: "number", exclusiveMinimum: 0 }],
+          },
+        },
+      },
+      execute: ({ zoom } = {}) =>
+        editorState.setZoom(typeof zoom === "number" ? zoom : undefined),
+    }),
+    ctx.commands.register<
+      { project?: string; at?: number; cue?: Record<string, unknown> },
+      unknown
+    >({
+      id: "timeline.addMarker",
+      title: "Add Marker at Playhead",
+      category,
+      description:
+        'Adds a timeline marker named m1, m2… at the playhead (or at "at", in seconds), optionally with a cue. Returns its id.',
+      approval: "agent",
+      args: {
+        type: "object",
+        properties: {
+          project: PROJECT,
+          at: { type: "number", minimum: 0 },
+          cue: { type: "object", description: 'e.g. { "focus": "GB" }' },
+        },
+      },
+      describe: (a) =>
+        `Add a marker at ${Number((a?.at ?? editorState.get().time).toFixed(2))}s`,
+      execute: async (args = {}) => {
+        const view = await call("project", args.project);
+        let n = (view.timeline?.markers?.length ?? 0) + 1;
+        while (view.markers[`m${n}`] !== undefined) n++;
+        const marker = {
+          id: `m${n}`,
+          at: args.at ?? editorState.get().time,
+          ...(args.cue ? { cue: args.cue } : {}),
+        };
+        await ctx.commands.execute("timeline.setMarker", {
+          project: view.name,
+          marker,
+        });
+        return { markerId: marker.id };
+      },
+    }),
     ctx.commands.register({
       id: "rio.play",
       title: "Play",

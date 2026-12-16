@@ -8,6 +8,8 @@ export type EditorSnapshot = {
   selected?: string;
   duration: number;
   fps: number;
+  /** The timeline's zoom in pixels per second; undefined fits the whole project. */
+  zoom?: number;
 };
 
 const snap = (t: number, fps: number) => Math.round(t * fps) / fps;
@@ -45,7 +47,14 @@ class EditorState {
       return;
     if (s.project !== project) {
       this.pause();
-      this.set({ project, duration, fps, time: 0, selected: undefined });
+      this.set({
+        project,
+        duration,
+        fps,
+        time: 0,
+        selected: undefined,
+        zoom: undefined,
+      });
     } else this.set({ duration, fps, time: Math.min(s.time, duration) });
   }
 
@@ -98,6 +107,10 @@ class EditorState {
   toggle(): void {
     if (this.snapshot.playing) this.pause();
     else this.play();
+  }
+
+  setZoom(zoom: number | undefined): void {
+    if (this.snapshot.zoom !== zoom) this.set({ zoom });
   }
 
   select(clipId: string | undefined): void {

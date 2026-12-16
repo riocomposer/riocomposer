@@ -13,6 +13,7 @@ import {
 import { SchemaForm, SchemaFormBody, useSchemaForm } from "@riocomposer/ui";
 import { useMemo } from "react";
 import { editorState, useEditorState } from "./editorState";
+import { ProjectInfo } from "./ProjectInfo";
 import type { ProjectView } from "./protocol";
 import { useProjectModules } from "./rendererModules";
 import { resolveProject } from "./resolveProject";
@@ -243,12 +244,7 @@ export const InspectorWidget = ({ ctx }: WidgetProps) => {
     return (
       <p className="p-4 text-muted-foreground text-sm">Select a project.</p>
     );
-  if (!found)
-    return (
-      <p className="p-4 text-muted-foreground text-sm">
-        Click a clip on the timeline to edit it.
-      </p>
-    );
+  if (!found) return <ProjectInfo project={project} />;
   const { clip, track } = found;
   const def = modules.lookup(clip.module);
   const span = project.clips[clip.id];

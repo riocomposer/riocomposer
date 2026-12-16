@@ -60,6 +60,20 @@ export default defineUiExtension({
       description: "The selected project's tracks, clips, markers and problems",
       icon: GanttChart,
       defaultPart: "bottom",
+      actions: [
+        {
+          command: "timeline.addMarker",
+          title: "Add a marker at the playhead",
+          icon: "flag",
+        },
+        {
+          command: "rio.zoomTimeline",
+          title: "Zoom to fit",
+          icon: "chevrons-left-right",
+        },
+        { command: "timeline.undo", title: "Undo", icon: "undo-2" },
+        { command: "timeline.redo", title: "Redo", icon: "redo-2" },
+      ],
       component: TimelineWidget,
     });
     ctx.widgets.register({

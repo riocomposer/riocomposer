@@ -1,12 +1,24 @@
 import type { WidgetProps } from "@riocomposer/sdk";
 import type { Clip, ClipSpan, Marker, Time } from "@riocomposer/timeline";
-import { Button, cn, ListSkeleton } from "@riocomposer/ui";
-import { Flag, Mic, Redo2, Undo2 } from "lucide-react";
-import { useRef, useState } from "react";
+import { cn, ListSkeleton } from "@riocomposer/ui";
+import { Flag, Mic } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { editorState, useEditorState } from "./editorState";
-import { Problems } from "./Problems";
 import { type DragMode, dragClip } from "./timelineDrag";
+import {
+  clampZoom,
+  fitZoom,
+  scrollKeeping,
+  tickLabel,
+  tickStep,
+  timecode,
+  visibleSpan,
+  zoomFromDrag,
+} from "./timelineView";
 import { useRio } from "./useRio";
+
+/** Width of the column of track names, in pixels. */
+const NAMES = 132;
 
 const cueText = (cue: Record<string, unknown> | undefined) =>
   cue
@@ -31,26 +43,82 @@ type Drag = {
   delta: number;
   pointer: number;
 };
+type MarkerDrag = {
+  marker: Marker;
+  t0: number;
+  x0: number;
+  delta: number;
+  pointer: number;
+};
+/** A press on the ruler: it scrubs or zooms, whichever way the pointer moves first. */
+type RulerDrag = {
+  pointer: number;
+  x0: number;
+  y0: number;
+  zoom0: number;
+  t0: number;
+  mode?: "scrub" | "zoom";
+};
 
-const tickStep = (visible: number) =>
-  [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60].find((s) => visible / s <= 12) ??
-  120;
-
-/** The selected project's timeline: seek on the ruler, drag clips to move them, drag their right edge to change their length. */
+/**
+ * The selected project's timeline. The ruler on top seeks and scrubs, and
+ * zooms when dragged up or down; markers have their own row under it; the
+ * tracks scroll beneath both, their names pinned on the left.
+ */
 export const TimelineWidget = ({ ctx }: WidgetProps) => {
   const { state, project, error, run } = useRio(ctx);
   const editor = useEditorState();
-  const laneRef = useRef<HTMLDivElement>(null);
-  const [drag, setDrag] = useState<Drag | undefined>();
-  const [scrubbing, setScrubbing] = useState(false);
-  const [markerDrag, setMarkerDrag] = useState<
-    | { marker: Marker; t0: number; x0: number; delta: number; pointer: number }
-    | undefined
-  >();
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const [viewWidth, setViewWidth] = useState(0);
+  const [drag, setDrag] = useState<Drag>();
+  const [markerDrag, setMarkerDrag] = useState<MarkerDrag>();
+  const [ruler, setRuler] = useState<RulerDrag>();
+  const [scrollLeft, setScrollLeft] = useState(0);
+  /** A scroll to apply once the new zoom has laid out. */
+  const pendingScroll = useRef<number | undefined>(undefined);
+  const hasProject = Boolean(project);
+
+  useEffect(() => {
+    const element = scrollerRef.current;
+    if (!element || !hasProject) return;
+    const observer = new ResizeObserver(() =>
+      setViewWidth(element.clientWidth),
+    );
+    observer.observe(element);
+    setViewWidth(element.clientWidth);
+    return () => observer.disconnect();
+  }, [hasProject]);
+
+  useLayoutEffect(() => {
+    if (pendingScroll.current === undefined || !scrollerRef.current) return;
+    scrollerRef.current.scrollLeft = pendingScroll.current;
+    pendingScroll.current = undefined;
+  });
+
+  const duration = project?.duration ?? 0;
+  const fps = project?.file?.fps ?? 30;
+  const span = visibleSpan(duration);
+  const fit = fitZoom(viewWidth - NAMES - 8, span);
+  const zoom =
+    editor.zoom === undefined ? fit : clampZoom(editor.zoom, fit, fps);
+
+  /** Zooms keeping time `t` at `x` pixels from the lane's left edge, as seen on screen. */
+  const zoomTo = (next: number, t: number, x: number) => {
+    const z = clampZoom(next, fit, fps);
+    pendingScroll.current = scrollKeeping(t, x, z);
+    editorState.setZoom(z);
+  };
+  const laneX = (clientX: number) =>
+    clientX - (scrollerRef.current?.getBoundingClientRect().left ?? 0) - NAMES;
+  const timeAt = (clientX: number) =>
+    Math.max(
+      0,
+      (laneX(clientX) + (scrollerRef.current?.scrollLeft ?? 0)) / zoom,
+    );
 
   if (error) return <div className="p-4 text-destructive text-sm">{error}</div>;
   if (!state) return <ListSkeleton rows={4} />;
-  if (!project) {
+  if (!project)
     return (
       <p className="p-4 text-muted-foreground text-sm">
         {state.root
@@ -58,32 +126,30 @@ export const TimelineWidget = ({ ctx }: WidgetProps) => {
           : "Open a workspace to see its projects."}
       </p>
     );
-  }
-  const { timeline, file } = project;
-  const fps = file?.fps ?? 30;
-  const visible = Math.max(project.duration * 1.15, project.duration + 1, 2);
-  const pct = (t: number) => `${(t / visible) * 100}%`;
-  const width = () => laneRef.current?.getBoundingClientRect().width ?? 1;
-  const timeAt = (clientX: number) => {
-    const rect = laneRef.current?.getBoundingClientRect();
-    return rect ? ((clientX - rect.left) / rect.width) * visible : 0;
-  };
+
+  const { timeline } = project;
+  const px = (t: number) => t * zoom;
+  const laneWidth = Math.max(px(span), viewWidth - NAMES);
   const markers = Object.entries(project.markers).sort((a, b) => a[1] - b[1]);
-  const step = tickStep(visible);
+  const step = tickStep(zoom);
   const ticks = Array.from(
-    { length: Math.floor(visible / step) + 1 },
+    { length: Math.floor(laneWidth / zoom / step) + 1 },
     (_, i) => i * step,
+  );
+  const minor = step / (step >= 1 ? 4 : 2);
+  const minors = Array.from(
+    { length: Math.floor(laneWidth / zoom / minor) + 1 },
+    (_, i) => i * minor,
   );
 
   const candidates = (except: string) => [
     0,
     editor.time,
     ...markers.map(([, t]) => t),
-    ...Object.entries(project.clips).flatMap(([id, span]) =>
-      id === except || !span ? [] : [span.start, span.end],
+    ...Object.entries(project.clips).flatMap(([id, s]) =>
+      id === except || !s ? [] : [s.start, s.end],
     ),
   ];
-
   const result = (d: Drag) =>
     dragClip(
       d.clip,
@@ -91,19 +157,18 @@ export const TimelineWidget = ({ ctx }: WidgetProps) => {
       d.delta,
       d.mode,
       candidates(d.clip.id),
-      (8 / width()) * visible,
+      8 / zoom,
       fps,
     );
-
   /** A marker moves like a zero-length clip: snapped, and an anchored one keeps its anchor. */
-  const markerResult = (d: NonNullable<typeof markerDrag>) =>
+  const markerResult = (d: MarkerDrag) =>
     dragClip(
       { id: d.marker.id, module: "", start: d.marker.at, duration: 1 },
       { start: d.t0, end: d.t0 },
       d.delta,
       "move",
       candidates("").filter((t) => t !== d.t0),
-      (8 / width()) * visible,
+      8 / zoom,
       fps,
     );
 
@@ -114,36 +179,25 @@ export const TimelineWidget = ({ ctx }: WidgetProps) => {
   ]);
   const scriptMarker = new Map(project.scriptMarkers.map((m) => [m.id, m]));
 
-  const addMarker = () => {
-    let n = ownMarkers.size + 1;
-    while (project.markers[`m${n}`] !== undefined) n++;
-    void run("timeline.setMarker", {
-      project: project.name,
-      marker: { id: `m${n}`, at: editor.time },
-    });
-  };
-
   const startDrag = (e: React.PointerEvent, clip: Clip, mode: DragMode) => {
-    const span = project.clips[clip.id];
-    if (!span) return;
+    const placed = project.clips[clip.id];
+    if (!placed) return;
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
     editorState.select(clip.id);
     setDrag({
       clip,
-      span,
+      span: placed,
       mode,
       x0: e.clientX,
       delta: 0,
       pointer: e.pointerId,
     });
   };
-
   const moveDrag = (e: React.PointerEvent) => {
-    if (!drag || e.pointerId !== drag.pointer) return;
-    setDrag({ ...drag, delta: ((e.clientX - drag.x0) / width()) * visible });
+    if (drag && e.pointerId === drag.pointer)
+      setDrag({ ...drag, delta: (e.clientX - drag.x0) / zoom });
   };
-
   const endDrag = (e: React.PointerEvent) => {
     if (!drag || e.pointerId !== drag.pointer) return;
     const { changes } = result(drag);
@@ -156,53 +210,125 @@ export const TimelineWidget = ({ ctx }: WidgetProps) => {
       });
   };
 
-  return (
-    <div className="flex h-full flex-col overflow-y-auto text-sm">
-      <header className="flex items-center justify-between gap-2 px-3 pt-3">
-        <div>
-          <h2 className="font-medium">{file?.name ?? project.name}</h2>
-          {file && (
-            <p className="text-muted-foreground text-xs">
-              {file.width}×{file.height} · {file.fps} fps ·{" "}
-              {secs(project.duration)}
-            </p>
-          )}
-        </div>
-        <div className="flex gap-1">
-          <Button
-            size="icon"
-            title="Add a marker at the playhead"
-            onClick={addMarker}
-          >
-            <Flag />
-          </Button>
-          <Button
-            size="icon"
-            title="Undo"
-            disabled={!project.canUndo}
-            onClick={() => run("timeline.undo", { project: project.name })}
-          >
-            <Undo2 />
-          </Button>
-          <Button
-            size="icon"
-            title="Redo"
-            disabled={!project.canRedo}
-            onClick={() => run("timeline.redo", { project: project.name })}
-          >
-            <Redo2 />
-          </Button>
-        </div>
-      </header>
+  const tracks = [...(timeline?.tracks ?? [])].reverse();
+  const playhead = px(editor.time);
 
-      {timeline && (
-        <section className="relative mt-2 select-none px-3">
-          <div className="flex">
-            <div className="w-28 shrink-0 text-muted-foreground text-xs leading-6">
-              markers
+  return (
+    <div
+      ref={scrollerRef}
+      className="relative h-full select-none overflow-auto text-sm"
+      onScroll={(e) => setScrollLeft(e.currentTarget.scrollLeft)}
+      onWheel={(e) => {
+        if (!e.ctrlKey && !e.metaKey) return;
+        zoomTo(
+          zoom * Math.exp(-e.deltaY / 200),
+          timeAt(e.clientX),
+          laneX(e.clientX),
+        );
+      }}
+    >
+      <div
+        className="relative"
+        style={{ width: NAMES + laneWidth, minHeight: "100%" }}
+        onPointerDown={(e) => {
+          if (e.target === e.currentTarget) editorState.select(undefined);
+        }}
+      >
+        {/* The pinned head: timecode in the corner, the ruler, then the markers. */}
+        <div className="sticky top-0 z-20 flex border-b bg-card">
+          <div
+            className="sticky left-0 z-10 flex shrink-0 flex-col justify-center border-r bg-card px-3"
+            style={{ width: NAMES }}
+          >
+            <span
+              className="font-mono text-base tabular-nums"
+              title="Playhead (minutes:seconds:frames)"
+            >
+              {timecode(editor.time, fps)}
+            </span>
+            <span className="text-[10px] text-muted-foreground">
+              {timecode(duration, fps)} · {fps} fps
+            </span>
+          </div>
+          <div className="relative" style={{ width: laneWidth }}>
+            <div
+              role="slider"
+              aria-label="Playhead. Drag sideways to scrub, up or down to zoom."
+              aria-valuemin={0}
+              aria-valuemax={duration}
+              aria-valuenow={editor.time}
+              tabIndex={0}
+              title="Click to move the playhead. Drag sideways to scrub, down to zoom in, up to zoom out. Double-click to fit."
+              className={cn(
+                "relative h-7 border-b bg-muted/40",
+                ruler?.mode === "zoom"
+                  ? "cursor-ns-resize"
+                  : "cursor-col-resize",
+              )}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowLeft") editorState.step(-1);
+                if (e.key === "ArrowRight") editorState.step(1);
+              }}
+              onPointerDown={(e) => {
+                e.currentTarget.setPointerCapture(e.pointerId);
+                const t = timeAt(e.clientX);
+                editorState.seek(t);
+                setRuler({
+                  pointer: e.pointerId,
+                  x0: e.clientX,
+                  y0: e.clientY,
+                  zoom0: zoom,
+                  t0: t,
+                });
+              }}
+              onPointerMove={(e) => {
+                if (!ruler || e.pointerId !== ruler.pointer) return;
+                const dx = e.clientX - ruler.x0;
+                const dy = e.clientY - ruler.y0;
+                const mode =
+                  ruler.mode ??
+                  (Math.hypot(dx, dy) < 4
+                    ? undefined
+                    : Math.abs(dy) > Math.abs(dx)
+                      ? "zoom"
+                      : "scrub");
+                if (mode !== ruler.mode) setRuler({ ...ruler, mode });
+                if (mode === "scrub") editorState.seek(timeAt(e.clientX));
+                if (mode === "zoom")
+                  zoomTo(
+                    zoomFromDrag(ruler.zoom0, dy),
+                    ruler.t0,
+                    laneX(e.clientX),
+                  );
+              }}
+              onPointerUp={() => setRuler(undefined)}
+              onDoubleClick={() => editorState.setZoom(undefined)}
+            >
+              {minors.map((t) => (
+                <span
+                  key={`m${t}`}
+                  className="absolute bottom-0 h-1 border-muted-foreground/30 border-l"
+                  style={{ left: px(t) }}
+                />
+              ))}
+              {ticks.map((t) => (
+                <span
+                  key={t}
+                  className="absolute bottom-0 h-2.5 border-muted-foreground/60 border-l"
+                  style={{ left: px(t) }}
+                >
+                  <span className="absolute bottom-2 left-1 whitespace-nowrap text-[10px] text-muted-foreground">
+                    {tickLabel(t)}
+                  </span>
+                </span>
+              ))}
+              <span
+                className="pointer-events-none absolute bottom-0 size-0 border-x-[6px] border-x-transparent border-t-[8px] border-t-destructive"
+                style={{ left: playhead - 6 }}
+              />
             </div>
-            <div className="relative h-6 flex-1">
-              {markers.map(([id, resolved]) => {
+            <div className="relative h-6">
+              {markers.map(([id, resolved], index) => {
                 const own = ownMarkers.get(id);
                 const spoken = scriptMarker.get(id);
                 const dragging = markerDrag?.marker.id === id;
@@ -210,21 +336,27 @@ export const TimelineWidget = ({ ctx }: WidgetProps) => {
                   dragging && markerDrag
                     ? markerResult(markerDrag).span.start
                     : resolved;
+                const next = markers[index + 1]?.[1];
+                const room =
+                  next === undefined || dragging
+                    ? undefined
+                    : Math.max(18, px(next - t) - 2);
+                const cue = cueText(cueOf.get(id));
                 const title = spoken
-                  ? `Narration marker "${id}": the word “${spoken.word}” is spoken at ${secs(resolved)}. It moves with the voice-over; to change it, edit script.md. Click to go there.`
-                  : `Timeline marker "${id}" at ${secs(resolved)}${own && typeof own.at !== "number" ? ` (${timeText(own.at)})` : ""}${own?.note ? `: ${own.note}` : ""}. Drag to move it; click to go there.`;
+                  ? `Narration marker "${id}": the word “${spoken.word}” is spoken at ${secs(resolved)}${cue ? `, cue ${cue}` : ""}. It moves with the voice-over; to change it, edit script.md. Click to go there.`
+                  : `Timeline marker "${id}" at ${secs(resolved)}${own && typeof own.at !== "number" ? ` (${timeText(own.at)})` : ""}${cue ? `, cue ${cue}` : ""}${own?.note ? `: ${own.note}` : ""}. Drag to move it; click to go there.`;
                 return (
                   <span
                     key={id}
                     title={title}
                     className={cn(
-                      "absolute top-0.5 flex h-5 items-center gap-1 whitespace-nowrap rounded border px-1 text-[10px]",
+                      "absolute top-0.5 flex h-5 items-center gap-1 overflow-hidden whitespace-nowrap rounded-r border-l-2 px-1 text-[10px]",
                       spoken
-                        ? "cursor-pointer border-highlight/40 bg-highlight/15 text-highlight"
-                        : "cursor-grab border-info/40 bg-info/15 text-info",
-                      dragging && "cursor-grabbing",
+                        ? "cursor-pointer border-highlight bg-highlight/15 text-highlight"
+                        : "cursor-grab border-info bg-info/15 text-info",
+                      dragging && "z-10 cursor-grabbing",
                     )}
-                    style={{ left: pct(t) }}
+                    style={{ left: px(t), maxWidth: room }}
                     onPointerDown={(e) => {
                       if (!own) return;
                       e.currentTarget.setPointerCapture(e.pointerId);
@@ -244,8 +376,7 @@ export const TimelineWidget = ({ ctx }: WidgetProps) => {
                         return;
                       setMarkerDrag({
                         ...markerDrag,
-                        delta:
-                          ((e.clientX - markerDrag.x0) / width()) * visible,
+                        delta: (e.clientX - markerDrag.x0) / zoom,
                       });
                     }}
                     onPointerUp={(e) => {
@@ -267,168 +398,125 @@ export const TimelineWidget = ({ ctx }: WidgetProps) => {
                     }}
                   >
                     {spoken ? (
-                      <Mic className="size-3" />
+                      <Mic className="size-3 shrink-0" />
                     ) : (
-                      <Flag className="size-3" />
+                      <Flag className="size-3 shrink-0" />
                     )}
-                    {id}
-                    {cueText(cueOf.get(id)) && (
-                      <span className="opacity-70">
-                        · {cueText(cueOf.get(id))}
-                      </span>
-                    )}
+                    <span className="truncate">
+                      {id}
+                      {cue && <span className="opacity-70"> · {cue}</span>}
+                    </span>
                   </span>
                 );
               })}
             </div>
           </div>
-          <div className="flex">
-            <div className="w-28 shrink-0" />
+        </div>
+
+        {tracks.map((track, index) => (
+          <div key={track.id} className="flex h-10 border-b">
             <div
-              ref={laneRef}
-              role="slider"
-              aria-label="Playhead"
-              aria-valuemin={0}
-              aria-valuemax={project.duration}
-              aria-valuenow={editor.time}
-              tabIndex={0}
-              className="relative h-7 flex-1 cursor-col-resize border-b"
+              className="sticky left-0 z-[16] flex shrink-0 items-center border-r bg-card px-3 text-muted-foreground text-xs"
+              style={{ width: NAMES }}
+              title={
+                index === 0 ? "The top track is drawn in front." : undefined
+              }
+            >
+              <span className="truncate">{track.name ?? track.id}</span>
+            </div>
+            <div
+              className="relative my-1"
+              style={{ width: laneWidth }}
               onPointerDown={(e) => {
-                e.currentTarget.setPointerCapture(e.pointerId);
-                setScrubbing(true);
+                editorState.select(undefined);
                 editorState.seek(timeAt(e.clientX));
               }}
-              onPointerMove={(e) =>
-                scrubbing && editorState.seek(timeAt(e.clientX))
-              }
-              onPointerUp={() => setScrubbing(false)}
             >
-              {ticks.map((t) => (
-                <span
-                  key={t}
-                  className="absolute bottom-0 h-2 border-l text-[10px] text-muted-foreground"
-                  style={{ left: pct(t) }}
-                >
-                  <span className="absolute bottom-2 left-1 whitespace-nowrap">
-                    {Number(t.toFixed(2))}s
-                  </span>
-                </span>
-              ))}
-            </div>
-          </div>
-
-          {[...timeline.tracks].reverse().map((track) => (
-            <div key={track.id} className="flex items-center border-b py-1">
-              <div className="w-28 shrink-0 truncate pr-2 text-muted-foreground text-xs">
-                {track.name ?? track.id}
-              </div>
-              <div
-                className="relative h-8 flex-1"
-                onPointerDown={(e) => {
-                  editorState.select(undefined);
-                  editorState.seek(timeAt(e.clientX));
-                }}
-              >
-                {track.clips.map((clip) => {
-                  const placed = project.clips[clip.id];
-                  if (!placed) return null;
-                  const live =
-                    drag?.clip.id === clip.id ? result(drag).span : placed;
-                  const selected = editor.selected === clip.id;
-                  return (
-                    // biome-ignore lint/a11y/useSemanticElements: a clip is dragged, and holds its own resize handle
-                    <div
-                      key={clip.id}
-                      role="button"
-                      tabIndex={0}
-                      className={cn(
-                        "absolute top-0 bottom-0 cursor-grab overflow-hidden rounded border px-1.5 text-[11px] leading-8",
-                        selected
-                          ? "border-info bg-info/35"
-                          : "border-info/40 bg-info/15 hover:bg-info/25",
-                        drag?.clip.id === clip.id &&
-                          "cursor-grabbing opacity-90",
-                      )}
+              {track.clips.map((clip) => {
+                const placed = project.clips[clip.id];
+                if (!placed) return null;
+                const live =
+                  drag?.clip.id === clip.id ? result(drag).span : placed;
+                const selected = editor.selected === clip.id;
+                const anchored = typeof clip.start !== "number";
+                return (
+                  // biome-ignore lint/a11y/useSemanticElements: a clip is dragged, and holds its own resize handle
+                  <div
+                    key={clip.id}
+                    role="button"
+                    tabIndex={0}
+                    className={cn(
+                      "absolute top-0 bottom-0 cursor-grab overflow-hidden whitespace-nowrap rounded border px-1.5 text-[11px] leading-8",
+                      selected
+                        ? "border-info bg-info/35"
+                        : "border-info/40 bg-info/15 hover:bg-info/25",
+                      drag?.clip.id === clip.id && "cursor-grabbing opacity-90",
+                    )}
+                    style={{
+                      left: px(live.start),
+                      width: Math.max(4, px(live.end - live.start)),
+                    }}
+                    title={`${clip.id} (${clip.module}) ${secs(live.start)} → ${secs(live.end)}${anchored ? `, starts at ${timeText(clip.start)} (⚓ moves with it)` : ""}. Drag to move, drag the right edge to change its length.`}
+                    onPointerDown={(e) => startDrag(e, clip, "move")}
+                    onPointerMove={moveDrag}
+                    onPointerUp={endDrag}
+                    onKeyDown={(e) =>
+                      e.key === "Enter" && editorState.select(clip.id)
+                    }
+                  >
+                    {clip.transition && (
+                      <span
+                        className="absolute top-0 bottom-0 left-0 bg-highlight/30"
+                        style={{ width: px(clip.transition.duration) }}
+                      />
+                    )}
+                    {/* The name stays in view while the clip's start is scrolled off to the left. */}
+                    <span
+                      className="relative"
                       style={{
-                        left: pct(live.start),
-                        width: pct(live.end - live.start),
+                        marginLeft: Math.max(
+                          0,
+                          Math.min(
+                            scrollLeft - px(live.start),
+                            px(live.end - live.start) - 60,
+                          ),
+                        ),
                       }}
-                      title={`${clip.id} (${clip.module}) ${secs(live.start)} → ${secs(live.end)}${typeof clip.start === "number" ? "" : `, start = ${timeText(clip.start)}`}`}
-                      onPointerDown={(e) => startDrag(e, clip, "move")}
+                    >
+                      {anchored ? "⚓ " : ""}
+                      {clip.id}
+                    </span>
+                    <span
+                      className="absolute top-0 right-0 bottom-0 w-1.5 cursor-ew-resize bg-info/40"
+                      onPointerDown={(e) => startDrag(e, clip, "resize")}
                       onPointerMove={moveDrag}
                       onPointerUp={endDrag}
-                      onKeyDown={(e) =>
-                        e.key === "Enter" && editorState.select(clip.id)
-                      }
-                    >
-                      {typeof clip.start === "number" ? "" : "⚓ "}
-                      {clip.id}
-                      {clip.transition && (
-                        <span
-                          className="absolute top-0 bottom-0 left-0 bg-highlight/30"
-                          style={{
-                            width: `${(clip.transition.duration / clip.duration) * 100}%`,
-                          }}
-                        />
-                      )}
-                      <span
-                        className="absolute top-0 right-0 bottom-0 w-1.5 cursor-ew-resize bg-info/40"
-                        onPointerDown={(e) => startDrag(e, clip, "resize")}
-                        onPointerMove={moveDrag}
-                        onPointerUp={endDrag}
-                      />
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-
-          <div className="pointer-events-none absolute top-0 bottom-0 left-3 right-3 flex">
-            <div className="w-28 shrink-0" />
-            <div className="relative flex-1">
-              {markers.map(([id, t]) => (
-                <div
-                  key={id}
-                  className="absolute top-0 bottom-0 border-highlight/50 border-l border-dashed"
-                  style={{ left: pct(t) }}
-                />
-              ))}
-              <div
-                className="absolute top-0 bottom-0 border-destructive border-l-2"
-                style={{ left: pct(editor.time) }}
-              />
+                    />
+                  </div>
+                );
+              })}
             </div>
           </div>
-          <p className="mt-1 text-muted-foreground text-xs">
-            Top track is drawn in front. Drag a clip to move it, its right edge
-            to change its length. ⚓ follows an anchor.
-          </p>
-        </section>
-      )}
+        ))}
 
-      {project.scriptMarkers.length > 0 && (
-        <section className="px-3 pt-3">
-          <h3 className="mb-1 text-muted-foreground text-xs uppercase">
-            Script markers
-          </h3>
-          <ul className="text-xs">
-            {project.scriptMarkers.map((m) => (
-              <li key={m.id}>
-                <span className="font-mono">{m.id}</span> on “{m.word}” —{" "}
-                {m.time === undefined ? "not voiced yet" : secs(m.time)}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      <section className="px-3 py-3">
-        <h3 className="mb-1 text-muted-foreground text-xs uppercase">
-          Problems
-        </h3>
-        <Problems diagnostics={project.diagnostics} />
-      </section>
+        {/* Marker lines and the playhead over the tracks; the pinned head covers them as they scroll. */}
+        <div
+          className="pointer-events-none absolute top-0 bottom-0 z-[15]"
+          style={{ left: NAMES, width: laneWidth }}
+        >
+          {markers.map(([id, t]) => (
+            <div
+              key={id}
+              className="absolute top-0 bottom-0 border-highlight/40 border-l border-dashed"
+              style={{ left: px(t) }}
+            />
+          ))}
+          <div
+            className="absolute top-0 bottom-0 border-destructive border-l-2"
+            style={{ left: playhead - 1 }}
+          />
+        </div>
+      </div>
     </div>
   );
 };

@@ -60,8 +60,11 @@ export const ProblemsStatus = ({ ctx }: StatusItemProps) => {
     <button
       type="button"
       className={item}
-      title="Problems: the selected project's are listed under its timeline"
-      onClick={() => run("layout.addWidget", { widgetId: "rio.timeline" })}
+      title="Problems: the selected project's are listed in the Inspector when no clip is selected"
+      onClick={() => {
+        void run("rio.selectClip", {});
+        void run("layout.addWidget", { widgetId: "rio.inspector" });
+      }}
     >
       <CircleAlert size={12} className={cn(errors > 0 && "text-destructive")} />{" "}
       {errors}
