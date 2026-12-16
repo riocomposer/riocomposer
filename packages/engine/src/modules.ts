@@ -1,13 +1,14 @@
 import { readdir, stat } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import {
+  BUILTIN_MODULES,
   type Diagnostic,
   MODULE_KINDS,
   type ModuleDefinition,
+  TRANSFORM_PARAMS,
+  z,
 } from "@riocomposer/timeline";
 import { build, type Plugin } from "esbuild";
-import { z } from "zod";
-import { BUILTIN_MODULES } from "./builtinModules";
 
 export type ModuleSource = "builtin" | "workspace" | "project";
 
@@ -21,6 +22,9 @@ export type ModuleInfo = {
   file?: string;
   params: z.ZodObject;
   paramsJsonSchema: Record<string, unknown>;
+  definition: ModuleDefinition;
+  /** The bundled module (ES module source), for loading it in the renderer. Built-ins have none. */
+  code?: string;
 };
 
 export type ModuleSet = {
@@ -35,6 +39,7 @@ const toInfo = (
   def: ModuleDefinition,
   source: ModuleSource,
   file?: string,
+  code?: string,
 ): ModuleInfo => ({
   id,
   kind: def.kind,
@@ -43,6 +48,8 @@ const toInfo = (
   source,
   file,
   params: def.params,
+  definition: def,
+  code,
   paramsJsonSchema: z.toJSONSchema(def.params, {
     io: "input",
     unrepresentable: "any",
@@ -57,14 +64,17 @@ export const builtinModules = (): Map<string, ModuleInfo> =>
     ]),
   );
 
-/** `import { defineModule, z } from "rio"` inside a module resolves to Rio's own copies. */
+/** The values behind `import { defineModule, z, TRANSFORM_PARAMS } from "rio"`; a renderer sets the same global before importing a module. */
+export const RIO_GLOBAL = "__rio";
+
+/** `import { defineModule, z } from "rio"` inside a module resolves to Rio's own copies, wherever it runs. */
 const rioImport: Plugin = {
   name: "rio",
   setup(b) {
     b.onResolve({ filter: /^rio$/ }, () => ({ path: "rio", namespace: "rio" }));
     b.onLoad({ filter: /.*/, namespace: "rio" }, () => ({
       contents:
-        "const rio = globalThis.__rio; export const z = rio.z; export const defineModule = (d) => d;",
+        "const rio = globalThis.__rio; export const z = rio.z; export const TRANSFORM_PARAMS = rio.TRANSFORM_PARAMS; export const defineModule = (d) => d;",
       loader: "js",
     }));
   },
@@ -96,14 +106,14 @@ const isDefinition = (value: unknown): value is ModuleDefinition =>
 /** Bundles and runs one module file; workspace code runs, so callers check trust first. */
 export const loadModuleFile = async (
   file: string,
-): Promise<ModuleDefinition> => {
-  (globalThis as { __rio?: unknown }).__rio = { z };
+): Promise<{ definition: ModuleDefinition; code: string }> => {
+  (globalThis as { __rio?: unknown }).__rio = { z, TRANSFORM_PARAMS };
   const result = await build({
     entryPoints: [file],
     bundle: true,
     write: false,
     format: "esm",
-    platform: "node",
+    platform: "browser",
     logLevel: "silent",
     plugins: [rioImport],
   });
@@ -116,7 +126,7 @@ export const loadModuleFile = async (
       'Its default export is not a module: export default defineModule({ kind, title, params: z.object({...}) }) with `import { defineModule, z } from "rio"`.',
     );
   }
-  return loaded.default;
+  return { definition: loaded.default, code };
 };
 
 /** Loads every module file under `dir`. A broken one is reported; the others still load. */
@@ -134,7 +144,8 @@ export const loadModuleDir = async (
       .join("/");
     const rel = relative(root, file);
     try {
-      modules.set(id, toInfo(id, await loadModuleFile(file), source, rel));
+      const { definition, code } = await loadModuleFile(file);
+      modules.set(id, toInfo(id, definition, source, rel, code));
     } catch (error) {
       const message = (
         error as { errors?: { text: string; location?: { line: number } }[] }

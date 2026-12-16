@@ -70,6 +70,24 @@ const id = z
   .string()
   .regex(/^[A-Za-z0-9_-]+$/, "Ids use letters, digits, - and _.");
 
+export const EffectSchema = z
+  .object({
+    module: z.string().min(1).describe('An effect module, e.g. "blur".'),
+    params: z.record(z.string(), ParamValueSchema).optional(),
+  })
+  .strict();
+
+export const TransitionSchema = z
+  .object({
+    module: z
+      .string()
+      .min(1)
+      .describe('A transition module, e.g. "crossfade" or "wipe".'),
+    duration: z.number().positive().describe("Seconds, from the clip's start."),
+    params: z.record(z.string(), ParamValueSchema).optional(),
+  })
+  .strict();
+
 export const ClipSchema = z
   .object({
     id,
@@ -80,6 +98,13 @@ export const ClipSchema = z
     start: TimeSchema,
     duration: z.number().positive().describe("Seconds."),
     params: z.record(z.string(), ParamValueSchema).optional(),
+    effects: z
+      .array(EffectSchema)
+      .optional()
+      .describe("Shader passes on the clip's picture, in order."),
+    transition: TransitionSchema.optional().describe(
+      "How this clip arrives over the clip before it on the same track.",
+    ),
   })
   .strict();
 
@@ -152,6 +177,8 @@ export type Keyframe = z.infer<typeof KeyframeSchema>;
 export type Keyframes = z.infer<typeof KeyframesSchema>;
 export type Binding = z.infer<typeof BindingSchema>;
 export type Clip = z.infer<typeof ClipSchema>;
+export type Effect = z.infer<typeof EffectSchema>;
+export type Transition = z.infer<typeof TransitionSchema>;
 export type Track = z.infer<typeof TrackSchema>;
 export type Marker = z.infer<typeof MarkerSchema>;
 export type Timeline = z.infer<typeof TimelineSchema>;

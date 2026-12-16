@@ -354,7 +354,7 @@ describe("modules", () => {
 describe("saving", () => {
   it("refuses to write a timeline made by a newer Rio", async () => {
     await createProject(root, "p");
-    await setTimeline("p", { format: 2, tracks: [] } as unknown as Timeline);
+    await setTimeline("p", { format: 3, tracks: [] } as unknown as Timeline);
     const project = await loadProject(await loadWorkspace(root, trusted), "p");
     expect(hasErrors(project.diagnostics)).toBe(true);
     await expect(
@@ -367,6 +367,50 @@ describe("saving", () => {
           "utf8",
         ),
       ).format,
-    ).toBe(2);
+    ).toBe(3);
+  });
+});
+
+describe("effects and transitions", () => {
+  it("are checked against their modules and kinds", async () => {
+    await createProject(root, "p");
+    await setTimeline("p", {
+      format: 2,
+      tracks: [
+        {
+          id: "t",
+          clips: [
+            {
+              id: "a",
+              module: "rect",
+              start: 0,
+              duration: 2,
+              effects: [
+                { module: "blur", params: { radius: 4 } },
+                { module: "wipe" },
+              ],
+            },
+            {
+              id: "b",
+              module: "rect",
+              start: 2,
+              duration: 2,
+              transition: {
+                module: "crossfade",
+                duration: 0.5,
+                params: { nope: 1 },
+              },
+            },
+          ],
+        },
+      ],
+    });
+    const errors = checkProject(
+      await loadProject(await loadWorkspace(root, trusted), "p"),
+    ).filter((d) => d.severity === "error");
+    expect(errors.map((d) => d.path)).toEqual([
+      "tracks[0].clips[0].effects[1].module",
+      "tracks[0].clips[1].transition.params.nope",
+    ]);
   });
 });

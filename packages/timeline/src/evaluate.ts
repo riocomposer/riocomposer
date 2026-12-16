@@ -24,6 +24,15 @@ export type Layer = {
   progress: number;
   duration: number;
   params: Record<string, unknown>;
+  /** Shader passes on this layer's picture, with their params at this moment. */
+  effects: { module: string; params: Record<string, unknown> }[];
+  /** While this clip arrives: blend from `from` (the previous clip on its track) with this module. */
+  transition?: {
+    module: string;
+    progress: number;
+    params: Record<string, unknown>;
+    from: Layer;
+  };
 };
 
 export type EvaluateContext = {
@@ -74,7 +83,58 @@ const keyframeValue = (
   return (keyframes[keyframes.length - 1] as { k: Keyframe }).k.value;
 };
 
-/** The frame at time `t`: which clips are showing and every parameter's value. */
+type ParamValues = Record<string, unknown>;
+
+/** Every param's value at a clip-local time. */
+export const evaluateParams = (
+  values: Record<string, unknown> | undefined,
+  local: number,
+  span: { start: number; duration: number },
+  resolved: ResolvedTimeline,
+  report: (path: string, diagnostic: Omit<Diagnostic, "path">) => void,
+  path: string,
+  time = span.start + local,
+): ParamValues => {
+  const sources = {
+    time,
+    "clip.time": local,
+    "clip.progress": local / span.duration,
+  };
+  const params: ParamValues = {};
+  for (const [name, value] of Object.entries(values ?? {})) {
+    const at = `${path}.${name}`;
+    if (isKeyframes(value)) {
+      const placed: { t: number; k: Keyframe }[] = [];
+      value.keyframes.forEach((k, i) => {
+        const abs = typeof k.t === "number" ? k.t : resolved.time(k.t);
+        if (abs === undefined) {
+          report(`${at}.keyframes[${i}].t`, {
+            severity: "error",
+            message: `This keyframe's time cannot be resolved (${JSON.stringify(k.t)}), so it is ignored.`,
+          });
+          return;
+        }
+        placed.push({ t: typeof k.t === "number" ? abs : abs - span.start, k });
+      });
+      placed.sort((a, b) => a.t - b.t);
+      params[name] = keyframeValue(placed, local);
+    } else if (isBinding(value)) {
+      const bound = bindingValue(value, sources);
+      if (bound === undefined) {
+        report(at, {
+          severity: "warning",
+          message: `"${value.bind}" is not a source Rio has yet (${BIND_SOURCES.join(", ")}).`,
+        });
+      }
+      params[name] = bound;
+    } else {
+      params[name] = value;
+    }
+  }
+  return params;
+};
+
+/** The frame at time `t`: which clips are showing, every parameter's value, and each layer's effects and transition. */
 export const evaluate = (
   timeline: Timeline,
   t: number,
@@ -85,68 +145,96 @@ export const evaluate = (
   const frame = Math.round(t * ctx.fps);
   const time = frame / ctx.fps;
   const diagnostics: Diagnostic[] = [...resolved.diagnostics];
+  const report = (path: string, d: Omit<Diagnostic, "path">) =>
+    diagnostics.push({ ...d, file: ctx.file, path });
   const layers: Layer[] = [];
+  const lastFrame = 1 / ctx.fps;
 
   timeline.tracks.forEach((track, trackIndex) => {
-    track.clips.forEach((clip: Clip, clipIndex) => {
-      const span = resolved.clips.get(clip.id);
-      if (!span || time < span.start || time >= span.end) return;
-      const localTime = time - span.start;
-      const progress = localTime / clip.duration;
-      const sources = {
-        time,
-        "clip.time": localTime,
-        "clip.progress": progress,
-      };
-      const params: Record<string, unknown> = {};
-      for (const [name, value] of Object.entries(clip.params ?? {})) {
-        const path = `tracks[${trackIndex}].clips[${clipIndex}].params.${name}`;
-        if (isKeyframes(value)) {
-          const placed: { t: number; k: Keyframe }[] = [];
-          value.keyframes.forEach((k, i) => {
-            const at = typeof k.t === "number" ? k.t : resolved.time(k.t);
-            if (at === undefined) {
-              diagnostics.push({
-                severity: "error",
-                file: ctx.file,
-                path: `${path}.keyframes[${i}].t`,
-                message: `This keyframe's time cannot be resolved (${JSON.stringify(k.t)}), so it is ignored.`,
-              });
-              return;
-            }
-            placed.push({
-              t: typeof k.t === "number" ? at : at - span.start,
-              k,
-            });
-          });
-          placed.sort((a, b) => a.t - b.t);
-          params[name] = keyframeValue(placed, localTime);
-        } else if (isBinding(value)) {
-          const bound = bindingValue(value, sources);
-          if (bound === undefined) {
-            diagnostics.push({
-              severity: "warning",
-              file: ctx.file,
-              path,
-              message: `"${value.bind}" is not a source Rio has yet (${BIND_SOURCES.join(", ")}).`,
-            });
-          }
-          params[name] = bound;
-        } else {
-          params[name] = value;
-        }
-      }
-      layers.push({
+    const placed = track.clips
+      .map((clip, clipIndex) => ({
+        clip,
+        clipIndex,
+        span: resolved.clips.get(clip.id),
+      }))
+      .filter(
+        (
+          c,
+        ): c is {
+          clip: Clip;
+          clipIndex: number;
+          span: NonNullable<typeof c.span>;
+        } => c.span !== undefined,
+      )
+      .sort((a, b) => a.span.start - b.span.start);
+
+    const layerOf = (entry: (typeof placed)[number], local: number): Layer => {
+      const { clip, clipIndex, span } = entry;
+      const path = `tracks[${trackIndex}].clips[${clipIndex}]`;
+      const at = { start: span.start, duration: clip.duration };
+      return {
         clipId: clip.id,
         trackId: track.id,
         trackIndex,
         module: clip.module,
-        localTime,
-        progress,
+        localTime: local,
+        progress: local / clip.duration,
         duration: clip.duration,
-        params,
-      });
+        params: evaluateParams(
+          clip.params,
+          local,
+          at,
+          resolved,
+          report,
+          `${path}.params`,
+          span.start + local,
+        ),
+        effects: (clip.effects ?? []).map((effect, i) => ({
+          module: effect.module,
+          params: evaluateParams(
+            effect.params,
+            local,
+            at,
+            resolved,
+            report,
+            `${path}.effects[${i}].params`,
+            span.start + local,
+          ),
+        })),
+      };
+    };
+
+    const hidden = new Set<string>();
+    const shown: Layer[] = [];
+    placed.forEach((entry, i) => {
+      const { clip, span } = entry;
+      if (time < span.start || time >= span.end) return;
+      const layer = layerOf(entry, time - span.start);
+      const transition = clip.transition;
+      const previous = placed[i - 1];
+      if (transition && previous && layer.localTime < transition.duration) {
+        const fromLocal = Math.min(
+          time - previous.span.start,
+          previous.clip.duration - lastFrame,
+        );
+        layer.transition = {
+          module: transition.module,
+          progress: layer.localTime / transition.duration,
+          params: evaluateParams(
+            transition.params,
+            layer.localTime,
+            { start: span.start, duration: transition.duration },
+            resolved,
+            report,
+            `tracks[${trackIndex}].clips[${entry.clipIndex}].transition.params`,
+          ),
+          from: layerOf(previous, Math.max(0, fromLocal)),
+        };
+        hidden.add(previous.clip.id);
+      }
+      shown.push(layer);
     });
+    layers.push(...shown.filter((l) => !hidden.has(l.clipId)));
   });
   return { time, frame, layers, diagnostics };
 };

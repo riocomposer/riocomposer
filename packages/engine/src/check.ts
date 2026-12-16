@@ -29,66 +29,92 @@ export const checkProject = (project: LoadedProject): Diagnostic[] => {
   diagnostics.push(...found);
 
   const skipped = project.workspace.modulesSkipped;
+  const report = (path: string, message: string) =>
+    diagnostics.push({ severity: "error", file, path, message });
+
+  /** One use of a module: it exists, it is the right kind, and its params fit its schema. */
+  const checkUse = (
+    moduleId: string,
+    params: Record<string, unknown>,
+    kinds: string[],
+    path: string,
+    paramsPath: string,
+  ) => {
+    const module = project.modules.get(moduleId);
+    if (!module) {
+      if (skipped) return;
+      const fitting = [...project.modules.values()]
+        .filter((m) => kinds.includes(m.kind))
+        .map((m) => m.id)
+        .sort();
+      report(
+        `${path}.module`,
+        `There is no module "${moduleId}". ${kinds.join(" or ")} modules: ${fitting.join(", ") || "none"}.`,
+      );
+      return;
+    }
+    if (!kinds.includes(module.kind)) {
+      report(
+        `${path}.module`,
+        `"${moduleId}" is a ${module.kind} module; here it must be ${kinds.join(" or ")}.`,
+      );
+      return;
+    }
+    const shape = module.params.shape as Record<string, z.ZodType>;
+    for (const [name, value] of Object.entries(params)) {
+      const field = shape[name];
+      const at = `${paramsPath}.${name}`;
+      if (!field) {
+        report(
+          at,
+          `"${moduleId}" has no param "${name}". Params: ${Object.keys(shape).join(", ") || "none"}.`,
+        );
+        continue;
+      }
+      if (isBinding(value)) continue;
+      if (isKeyframes(value)) {
+        value.keyframes.forEach((k, i) => {
+          const problem = firstIssue(field.safeParse(k.value));
+          if (problem) report(`${at}.keyframes[${i}].value`, problem);
+        });
+        continue;
+      }
+      const problem = firstIssue(field.safeParse(value));
+      if (problem) report(at, problem);
+    }
+    for (const [name, field] of Object.entries(shape)) {
+      if (!(name in params) && !field.safeParse(undefined).success)
+        report(paramsPath, `"${moduleId}" needs the param "${name}".`);
+    }
+  };
+
   timeline.tracks.forEach((track, ti) => {
     track.clips.forEach((clip, ci) => {
       const path = `tracks[${ti}].clips[${ci}]`;
-      const module = project.modules.get(clip.module);
-      if (!module) {
-        if (skipped) return;
-        diagnostics.push({
-          severity: "error",
-          file,
-          path: `${path}.module`,
-          message: `There is no module "${clip.module}". Modules: ${[...project.modules.keys()].sort().join(", ")}.`,
-        });
-        return;
-      }
-      const shape = module.params.shape as Record<string, z.ZodType>;
-      const params = clip.params ?? {};
-      for (const [name, value] of Object.entries(params)) {
-        const field = shape[name];
-        const at = `${path}.params.${name}`;
-        if (!field) {
-          diagnostics.push({
-            severity: "error",
-            file,
-            path: at,
-            message: `"${clip.module}" has no param "${name}". Params: ${Object.keys(shape).join(", ")}.`,
-          });
-          continue;
-        }
-        if (isBinding(value)) continue;
-        if (isKeyframes(value)) {
-          value.keyframes.forEach((k, i) => {
-            const problem = firstIssue(field.safeParse(k.value));
-            if (problem)
-              diagnostics.push({
-                severity: "error",
-                file,
-                path: `${at}.keyframes[${i}].value`,
-                message: problem,
-              });
-          });
-          continue;
-        }
-        const problem = firstIssue(field.safeParse(value));
-        if (problem)
-          diagnostics.push({
-            severity: "error",
-            file,
-            path: at,
-            message: problem,
-          });
-      }
-      for (const [name, field] of Object.entries(shape)) {
-        if (!(name in params) && !field.safeParse(undefined).success) {
-          diagnostics.push({
-            severity: "error",
-            file,
-            path: `${path}.params`,
-            message: `"${clip.module}" needs the param "${name}".`,
-          });
-        }
+      checkUse(
+        clip.module,
+        clip.params ?? {},
+        ["visual", "generator"],
+        path,
+        `${path}.params`,
+      );
+      clip.effects?.forEach((effect, ei) => {
+        checkUse(
+          effect.module,
+          effect.params ?? {},
+          ["effect"],
+          `${path}.effects[${ei}]`,
+          `${path}.effects[${ei}].params`,
+        );
+      });
+      if (clip.transition) {
+        checkUse(
+          clip.transition.module,
+          clip.transition.params ?? {},
+          ["transition"],
+          `${path}.transition`,
+          `${path}.transition.params`,
+        );
       }
     });
   });

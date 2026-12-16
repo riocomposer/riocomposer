@@ -1,3 +1,5 @@
+export { z } from "zod";
+export { BUILTIN_MODULES } from "./builtinModules";
 export {
   type Diagnostic,
   formatDiagnostic,
@@ -15,10 +17,16 @@ export { CURRENT_FORMAT, type ParsedFile, parseFile, UPGRADES } from "./format";
 export { History } from "./history";
 export { ease, interpolateValue } from "./interpolate";
 export {
+  type Canvas2D,
+  type DrawContext,
   defineModule,
+  type ImageLike,
   MODULE_KINDS,
   type ModuleDefinition,
   type ModuleKind,
+  type Size,
+  TRANSFORM_KEYS,
+  TRANSFORM_PARAMS,
 } from "./module";
 export {
   applyOp,
@@ -41,6 +49,8 @@ export {
   ClipSchema,
   EASES,
   type Ease,
+  type Effect,
+  EffectSchema,
   FILE_SCHEMAS,
   type FileKind,
   isBinding,
@@ -61,6 +71,8 @@ export {
   TimeSchema,
   type Track,
   TrackSchema,
+  type Transition,
+  TransitionSchema,
   type WorkspaceFile,
   WorkspaceSchema,
 } from "./schema";

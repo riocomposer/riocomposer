@@ -1,4 +1,3 @@
-export { BUILTIN_MODULES } from "./builtinModules";
 export { checkProject, checkWorkspace, type WorkspaceCheck } from "./check";
 export {
   builtinModules,
@@ -7,6 +6,7 @@ export {
   type ModuleInfo,
   type ModuleSet,
   type ModuleSource,
+  RIO_GLOBAL,
 } from "./modules";
 export { formatTimeline } from "./print";
 export {
