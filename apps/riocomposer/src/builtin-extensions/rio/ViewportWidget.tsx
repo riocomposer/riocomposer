@@ -17,7 +17,7 @@ const clock = (t: number) => {
 
 /** The frame at the playhead, drawn by the same compositor that exports. */
 export const ViewportWidget = ({ ctx, isFocused }: WidgetProps) => {
-  const { project } = useRio(ctx);
+  const { state, project, run } = useRio(ctx);
   const editor = useEditorState();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const busy = useRef(false);
@@ -129,7 +129,18 @@ export const ViewportWidget = ({ ctx, isFocused }: WidgetProps) => {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex min-h-0 flex-1 items-center justify-center bg-black/40 p-2">
+      <div className="relative flex min-h-0 flex-1 items-center justify-center bg-black/40 p-2">
+        {state && !state.trusted && stats && stats.missing.length > 0 && (
+          <div className="absolute inset-x-4 top-4 z-10 flex items-center gap-3 rounded border border-warning/50 bg-background/95 p-3 text-sm">
+            <p className="flex-1">
+              Clips using {stats.missing.join(", ")} are not drawn: Rio does not
+              run this workspace's own modules until you trust it.
+            </p>
+            <Button onClick={() => run("rio.trustWorkspace")}>
+              Trust Workspace
+            </Button>
+          </div>
+        )}
         {error ? (
           <p className="text-destructive text-sm">{error}</p>
         ) : (
