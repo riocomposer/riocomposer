@@ -21,7 +21,10 @@ export type RenderStats = {
   layers: number;
   /** Layers whose picture was drawn this frame (the rest came from the cache). */
   drawn: number;
+  /** Modules no clip could be drawn with. */
   missing: string[];
+  /** Pictures that did not load, so their clips draw nothing. */
+  missingAssets: string[];
   ms: number;
 };
 
@@ -196,6 +199,9 @@ export class Compositor {
       layers: plan.layers.length,
       drawn,
       missing: plan.missing,
+      missingAssets: planAssets(plan).filter(
+        (src) => this.images.get(src) === null,
+      ),
       ms: performance.now() - started,
     };
   }

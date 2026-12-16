@@ -134,6 +134,11 @@ describe("the moving-square benchmark", () => {
   it("is expressed and evaluated", async () => {
     await createProject(root, "b1");
     await setTimeline("b1", MOVING_SQUARE);
+    await mkdir(join(root, "projects/b1/assets"), { recursive: true });
+    await writeFile(
+      join(root, "projects/b1/assets/star.svg"),
+      "<svg xmlns='http://www.w3.org/2000/svg'/>",
+    );
     const project = await loadProject(await loadWorkspace(root, trusted), "b1");
     expect(checkProject(project).filter((d) => d.severity !== "info")).toEqual(
       [],
@@ -411,6 +416,47 @@ describe("effects and transitions", () => {
     expect(errors.map((d) => d.path)).toEqual([
       "tracks[0].clips[0].effects[1].module",
       "tracks[0].clips[1].transition.params.nope",
+    ]);
+  });
+});
+
+describe("assets", () => {
+  it("warns about a picture that is not there, and finds one in the workspace", async () => {
+    await createProject(root, "p");
+    await mkdir(join(root, "assets"), { recursive: true });
+    await writeFile(
+      join(root, "assets", "here.svg"),
+      "<svg xmlns='http://www.w3.org/2000/svg'/>",
+    );
+    await setTimeline("p", {
+      format: 2,
+      tracks: [
+        {
+          id: "t",
+          clips: [
+            {
+              id: "a",
+              module: "image",
+              start: 0,
+              duration: 1,
+              params: { src: "assets/gone.svg" },
+            },
+            {
+              id: "b",
+              module: "image",
+              start: 1,
+              duration: 1,
+              params: { src: "assets/here.svg" },
+            },
+          ],
+        },
+      ],
+    });
+    const found = checkProject(
+      await loadProject(await loadWorkspace(root, trusted), "p"),
+    ).filter((d) => d.severity === "warning");
+    expect(found.map((d) => [d.path, d.message.slice(0, 26)])).toEqual([
+      ["tracks[0].clips[0].params", '"assets/gone.svg" does not'],
     ]);
   });
 });

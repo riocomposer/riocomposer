@@ -223,7 +223,13 @@ export const ViewportWidget = ({ ctx, isFocused }: WidgetProps) => {
             {stats.missing.length > 0 && (
               <span className="text-warning">
                 {" "}
-                · missing {stats.missing.join(", ")}
+                · no module {stats.missing.join(", ")}
+              </span>
+            )}
+            {stats.missingAssets.length > 0 && (
+              <span className="text-warning">
+                {" "}
+                · missing {stats.missingAssets.join(", ")}
               </span>
             )}
           </span>

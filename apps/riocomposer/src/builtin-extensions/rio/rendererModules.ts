@@ -93,7 +93,12 @@ export const assetLoader =
       img.src = file.url;
       try {
         await img.decode();
-        return await createImageBitmap(img);
+        if (img.naturalWidth) return await createImageBitmap(img);
+        // An SVG without a size of its own is drawn the size of a frame.
+        return await createImageBitmap(img, {
+          resizeWidth: 1920,
+          resizeHeight: 1080,
+        });
       } catch {
         return undefined;
       }

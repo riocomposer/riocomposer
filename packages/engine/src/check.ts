@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
 import {
   type Diagnostic,
   isBinding,
@@ -29,8 +31,11 @@ export const checkProject = (project: LoadedProject): Diagnostic[] => {
   diagnostics.push(...found);
 
   const skipped = project.workspace.modulesSkipped;
-  const report = (path: string, message: string) =>
-    diagnostics.push({ severity: "error", file, path, message });
+  const report = (
+    path: string,
+    message: string,
+    severity: Diagnostic["severity"] = "error",
+  ) => diagnostics.push({ severity, file, path, message });
 
   /** One use of a module: it exists, it is the right kind, and its params fit its schema. */
   const checkUse = (
@@ -81,6 +86,30 @@ export const checkProject = (project: LoadedProject): Diagnostic[] => {
       }
       const problem = firstIssue(field.safeParse(value));
       if (problem) report(at, problem);
+    }
+    const literal = Object.fromEntries(
+      Object.entries(params).filter(
+        ([, v]) => !isKeyframes(v) && !isBinding(v),
+      ),
+    );
+    const parsed = module.definition.assets
+      ? module.params.safeParse(literal)
+      : undefined;
+    if (parsed?.success) {
+      for (const src of module.definition.assets?.(parsed.data as never) ??
+        []) {
+        if (!src || /^[a-z]+:/i.test(src)) continue;
+        const found = isAbsolute(src)
+          ? existsSync(src)
+          : existsSync(join(project.dir, src)) ||
+            existsSync(join(project.workspace.root, src));
+        if (!found)
+          report(
+            paramsPath,
+            `"${src}" does not exist in the project (${project.name}/) or the workspace, so "${moduleId}" draws nothing.`,
+            "warning",
+          );
+      }
     }
     for (const [name, field] of Object.entries(shape)) {
       if (!(name in params) && !field.safeParse(undefined).success)
