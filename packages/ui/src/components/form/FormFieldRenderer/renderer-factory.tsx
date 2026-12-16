@@ -2,6 +2,8 @@ import type { BaseSchema, SchemaMetadata } from "@riocomposer/core";
 import type { AnyFieldApi } from "@tanstack/react-form";
 import { BooleanEditFieldRenderer } from "../../field-renderers/boolean/BooleanEditFieldRenderer";
 import { BooleanViewFieldRenderer } from "../../field-renderers/boolean/BooleanViewFieldRenderer";
+import { ColorEditFieldRenderer } from "../../field-renderers/color/ColorEditFieldRenderer";
+import { ColorViewFieldRenderer } from "../../field-renderers/color/ColorViewFieldRenderer";
 import { MultilineEditFieldRenderer } from "../../field-renderers/multiline/MultilineEditFieldRenderer";
 import { MultilineViewFieldRenderer } from "../../field-renderers/multiline/MultilineViewFieldRenderer";
 import { NumberEditFieldRenderer } from "../../field-renderers/number/NumberEditFieldRenderer";
@@ -29,6 +31,7 @@ import { SchemaFormControl as FormControl } from "./SchemaFormControl";
 const viewRenderersByName: Record<string, ViewFieldRenderer> = {
   multiline: MultilineViewFieldRenderer,
   select: SelectViewFieldRenderer,
+  color: ColorViewFieldRenderer,
 };
 
 const editRenderersByName: Record<string, EditFieldRenderer> = {
@@ -36,6 +39,7 @@ const editRenderersByName: Record<string, EditFieldRenderer> = {
   select: SelectEditFieldRenderer,
   path: PathEditFieldRenderer,
   picker: PickerEditFieldRenderer,
+  color: ColorEditFieldRenderer,
 };
 
 // Renderers by schema type

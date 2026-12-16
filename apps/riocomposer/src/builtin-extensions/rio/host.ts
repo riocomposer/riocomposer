@@ -277,6 +277,8 @@ export class RioHost {
     const resolved = project.resolved;
     return {
       name: project.name,
+      dir: project.dir,
+      root: this.workspace().root,
       file: project.file,
       timeline: state.timeline,
       broken: state.broken,
@@ -387,6 +389,12 @@ export class RioHost {
           params: m.paramsJsonSchema,
         }));
       }),
+    moduleCode: (name) =>
+      this.serial(async () =>
+        [...(await this.projectState(name)).project.modules.values()]
+          .filter((m) => m.code !== undefined)
+          .map((m) => ({ id: m.id, code: m.code as string })),
+      ),
     apply: (name, op: TimelineOp, label) =>
       this.serial(async () => {
         const state = await this.projectState(name);

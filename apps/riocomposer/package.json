@@ -37,6 +37,7 @@
     "@riocomposer/core": "*",
     "@riocomposer/engine": "*",
     "@riocomposer/sdk": "*",
+    "@riocomposer/compositor": "*",
     "@riocomposer/timeline": "*",
     "@riocomposer/ui": "*",
     "@tailwindcss/vite": "^4.3.5",

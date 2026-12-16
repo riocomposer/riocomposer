@@ -25,6 +25,9 @@ export type ScriptMarkerView = { id: string; word: string; time?: number };
 
 export type ProjectView = {
   name: string;
+  /** The project's folder and its workspace's, for finding assets. */
+  dir: string;
+  root: string;
   file?: ProjectFile;
   timeline?: Timeline;
   /** The timeline file on disk is broken; `timeline` is the last good one and edits are refused. */
@@ -47,6 +50,8 @@ export type ModuleView = {
   params: Record<string, unknown>;
 };
 
+export type ModuleCode = { id: string; code: string };
+
 export type RioHostMethods = {
   state(): RioState;
   open(path: string): RioState;
@@ -64,6 +69,8 @@ export type RioHostMethods = {
   project(name?: string): ProjectView;
   timelineText(name?: string, at?: number): string;
   modules(name?: string): ModuleView[];
+  /** The bundled code of the project's workspace and project modules, for drawing them in the renderer. */
+  moduleCode(name?: string): ModuleCode[];
   apply(name: string | undefined, op: TimelineOp, label: string): ProjectView;
   undo(name?: string): ProjectView;
   redo(name?: string): ProjectView;

@@ -1,5 +1,6 @@
 import type { Disposable, UiContext } from "@riocomposer/sdk";
 import { partJsonSchemas, type TimelineOp } from "@riocomposer/timeline";
+import { editorState } from "./editorState";
 import type { ProjectView, RioHostMethods } from "./protocol";
 
 type Call = <K extends keyof RioHostMethods>(
@@ -55,6 +56,67 @@ export const registerRioCommands = (
     });
 
   return [
+    ctx.commands.register<{ time: number }, unknown>({
+      id: "rio.seek",
+      title: "Go To Time",
+      category,
+      hidden: true,
+      description:
+        "Moves the playhead to a time in seconds (snapped to a frame); the viewport shows that frame.",
+      args: {
+        type: "object",
+        properties: { time: { type: "number", minimum: 0 } },
+        required: ["time"],
+      },
+      execute: ({ time }) => {
+        editorState.seek(time);
+        return { time: editorState.get().time };
+      },
+    }),
+    ctx.commands.register({
+      id: "rio.play",
+      title: "Play",
+      category,
+      description: "Plays the selected project from the playhead.",
+      execute: () => editorState.play(),
+    }),
+    ctx.commands.register({
+      id: "rio.pause",
+      title: "Pause",
+      category,
+      description: "Pauses playback.",
+      execute: () => editorState.pause(),
+    }),
+    ctx.commands.register({
+      id: "rio.togglePlay",
+      title: "Play / Pause",
+      category,
+      description: "Plays or pauses the selected project.",
+      execute: () => editorState.toggle(),
+    }),
+    ctx.commands.register<{ clipId?: string }, unknown>({
+      id: "rio.selectClip",
+      title: "Select Clip",
+      category,
+      hidden: true,
+      description:
+        "Selects a clip so the inspector shows it; omit clipId to clear the selection.",
+      args: { type: "object", properties: { clipId: { type: "string" } } },
+      execute: ({ clipId } = {}) => editorState.select(clipId),
+    }),
+    ctx.commands.register({
+      id: "rio.editorState",
+      title: "Editor State",
+      category,
+      hidden: true,
+      description:
+        "The playhead (seconds), whether it is playing, and the selected clip.",
+      execute: () => {
+        const { project, time, playing, selected, duration } =
+          editorState.get();
+        return { project, time, playing, selected, duration };
+      },
+    }),
     ctx.commands.register({
       id: "rio.openWorkspace",
       title: "Open Workspace…",

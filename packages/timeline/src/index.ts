@@ -10,6 +10,7 @@ export {
 export {
   type EvaluateContext,
   evaluate,
+  evaluateParams,
   type Frame,
   type Layer,
 } from "./evaluate";

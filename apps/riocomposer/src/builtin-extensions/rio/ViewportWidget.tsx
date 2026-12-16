@@ -1,0 +1,234 @@
+import { Compositor, type RenderStats } from "@riocomposer/compositor";
+import type { WidgetProps } from "@riocomposer/sdk";
+import { evaluate, resolveTimeline } from "@riocomposer/timeline";
+import { Button } from "@riocomposer/ui";
+import { ChevronLeft, ChevronRight, Pause, Play, SkipBack } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { editorState, useEditorState } from "./editorState";
+import { assetLoader, useProjectModules } from "./rendererModules";
+import { useRio } from "./useRio";
+
+const clock = (t: number) => {
+  const m = Math.floor(t / 60);
+  const s = t - m * 60;
+  return `${String(m).padStart(2, "0")}:${s.toFixed(2).padStart(5, "0")}`;
+};
+
+/** The frame at the playhead, drawn by the same compositor that exports. */
+export const ViewportWidget = ({ ctx, isFocused }: WidgetProps) => {
+  const { project } = useRio(ctx);
+  const editor = useEditorState();
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const busy = useRef(false);
+  const queued = useRef(false);
+  const [stats, setStats] = useState<RenderStats | undefined>();
+  const [error, setError] = useState<string | undefined>();
+  const modules = useProjectModules(ctx, project?.name, project);
+  const modulesRef = useRef(modules);
+  modulesRef.current = modules;
+  const [compositor, setCompositor] = useState<Compositor | undefined>();
+  const file = project?.file;
+  const dir = project?.dir;
+  const root = project?.root;
+
+  const scriptMarkers = useMemo(
+    () =>
+      Object.fromEntries(
+        (project?.scriptMarkers ?? [])
+          .filter((m) => m.time !== undefined)
+          .map((m) => [m.id, m.time as number]),
+      ),
+    [project],
+  );
+  const resolved = useMemo(
+    () =>
+      project?.timeline
+        ? resolveTimeline(project.timeline, scriptMarkers)
+        : undefined,
+    [project, scriptMarkers],
+  );
+
+  useEffect(() => {
+    if (project && file)
+      editorState.setProject(project.name, project.duration, file.fps);
+  }, [project, file]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !file) return;
+    try {
+      const compositor = new Compositor(canvas, {
+        width: file.width,
+        height: file.height,
+      });
+      compositor.setModules(modulesRef.current.lookup);
+      setCompositor(compositor);
+      setError(undefined);
+      return () => {
+        compositor.dispose();
+        setCompositor(undefined);
+      };
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, [file]);
+
+  useEffect(() => {
+    compositor?.setModules(modules.lookup);
+  }, [compositor, modules]);
+
+  useEffect(() => {
+    if (compositor && dir && root)
+      compositor.setAssets(assetLoader(ctx, dir, root));
+  }, [ctx, dir, root, compositor]);
+
+  useEffect(() => {
+    const timeline = project?.timeline;
+    const time = editor.time;
+    if (!compositor || !timeline || !file || !modules) return;
+    const draw = async () => {
+      if (busy.current) {
+        queued.current = true;
+        return;
+      }
+      busy.current = true;
+      try {
+        const frame = evaluate(
+          timeline,
+          queued.current ? editorState.get().time : time,
+          {
+            fps: file.fps,
+            resolved,
+          },
+        );
+        setStats(await compositor.render(frame));
+      } catch (e) {
+        setError((e as Error).message);
+      } finally {
+        busy.current = false;
+        if (queued.current && !editorState.get().playing) {
+          queued.current = false;
+          void draw();
+        }
+      }
+    };
+    void draw();
+  }, [compositor, project, file, resolved, editor.time, modules]);
+
+  useEffect(() => {
+    if (!isFocused) return;
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("input, textarea, [contenteditable=true]")) return;
+      if (e.key === " ") {
+        e.preventDefault();
+        editorState.toggle();
+      } else if (e.key === "ArrowRight") editorState.step(e.shiftKey ? 10 : 1);
+      else if (e.key === "ArrowLeft") editorState.step(e.shiftKey ? -10 : -1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isFocused]);
+
+  if (!project || !file) {
+    return (
+      <p className="p-4 text-muted-foreground text-sm">
+        Select a project to see it.
+      </p>
+    );
+  }
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex min-h-0 flex-1 items-center justify-center bg-black/40 p-2">
+        {error ? (
+          <p className="text-destructive text-sm">{error}</p>
+        ) : (
+          <canvas
+            ref={canvasRef}
+            className="max-h-full max-w-full shadow-lg"
+            style={{ aspectRatio: `${file.width} / ${file.height}` }}
+          />
+        )}
+      </div>
+      <div className="flex shrink-0 items-center gap-1 border-t px-2 py-1">
+        <Button
+          size="icon"
+          title="To the start"
+          onClick={() => editorState.seek(0)}
+        >
+          <SkipBack />
+        </Button>
+        <Button
+          size="icon"
+          title="Previous frame (←)"
+          onClick={() => editorState.step(-1)}
+        >
+          <ChevronLeft />
+        </Button>
+        <Button
+          size="icon"
+          title={editor.playing ? "Pause (space)" : "Play (space)"}
+          onClick={() => editorState.toggle()}
+        >
+          {editor.playing ? <Pause /> : <Play />}
+        </Button>
+        <Button
+          size="icon"
+          title="Next frame (→)"
+          onClick={() => editorState.step(1)}
+        >
+          <ChevronRight />
+        </Button>
+        <div
+          role="slider"
+          tabIndex={-1}
+          aria-label="Playhead"
+          aria-valuemin={0}
+          aria-valuemax={project.duration}
+          aria-valuenow={editor.time}
+          className="relative mx-2 h-2 flex-1 cursor-pointer rounded bg-muted"
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            const rect = e.currentTarget.getBoundingClientRect();
+            editorState.seek(
+              ((e.clientX - rect.left) / rect.width) * project.duration,
+            );
+          }}
+          onPointerMove={(e) => {
+            if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+            const rect = e.currentTarget.getBoundingClientRect();
+            editorState.seek(
+              ((e.clientX - rect.left) / rect.width) * project.duration,
+            );
+          }}
+        >
+          <div
+            className="absolute inset-y-0 left-0 rounded bg-info"
+            style={{
+              width: `${project.duration ? (editor.time / project.duration) * 100 : 0}%`,
+            }}
+          />
+        </div>
+        <span className="selectable font-mono text-xs tabular-nums">
+          {clock(editor.time)} / {clock(project.duration)} · f
+          {Math.round(editor.time * file.fps)}
+        </span>
+        {stats && (
+          <span
+            className="ml-2 text-muted-foreground text-xs tabular-nums"
+            title="Layers drawn this frame / layers on screen (the rest came from the layer cache), and the time it took"
+          >
+            {stats.drawn}/{stats.layers} drawn · {stats.ms.toFixed(1)} ms
+            {stats.missing.length > 0 && (
+              <span className="text-warning">
+                {" "}
+                · missing {stats.missing.join(", ")}
+              </span>
+            )}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+};

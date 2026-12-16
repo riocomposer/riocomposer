@@ -1,8 +1,16 @@
 import { defineUiExtension } from "@riocomposer/sdk";
-import { Clapperboard, FolderTree, GanttChart } from "lucide-react";
+import {
+  Clapperboard,
+  FolderTree,
+  GanttChart,
+  MonitorPlay,
+  SlidersHorizontal,
+} from "lucide-react";
 import { registerRioCommands } from "./commands";
+import { InspectorWidget } from "./InspectorWidget";
 import type { RioHostMethods, RioState } from "./protocol";
 import { TimelineWidget } from "./TimelineWidget";
+import { ViewportWidget } from "./ViewportWidget";
 import { WorkspaceWidget } from "./WorkspaceWidget";
 
 const VIEW = "rio.workspace";
@@ -38,6 +46,21 @@ export default defineUiExtension({
       icon: GanttChart,
       component: TimelineWidget,
     });
+    ctx.widgets.register({
+      id: "rio.viewport",
+      title: "Viewport",
+      description:
+        "The frame at the playhead, with play, pause and frame steps",
+      icon: MonitorPlay,
+      component: ViewportWidget,
+    });
+    ctx.widgets.register({
+      id: "rio.inspector",
+      title: "Inspector",
+      description: "The selected clip's timing and params",
+      icon: SlidersHorizontal,
+      component: InspectorWidget,
+    });
     ctx.views.register({
       id: VIEW,
       title: "Rio",
@@ -46,8 +69,25 @@ export default defineUiExtension({
       order: 1,
       layout: {
         split: "row",
-        sizes: [1, 3],
-        children: [{ widget: "rio.workspace" }, { widget: "rio.timeline" }],
+        sizes: [1, 5],
+        children: [
+          { widget: "rio.workspace" },
+          {
+            split: "column",
+            sizes: [3, 2],
+            children: [
+              {
+                split: "row",
+                sizes: [3, 1.3],
+                children: [
+                  { widget: "rio.viewport" },
+                  { widget: "rio.inspector" },
+                ],
+              },
+              { widget: "rio.timeline" },
+            ],
+          },
+        ],
       },
       toolbar: [
         {
@@ -61,6 +101,7 @@ export default defineUiExtension({
           icon: "folder-plus",
         },
         { command: "rio.check", title: "Check Workspace", icon: "list-checks" },
+        { command: "rio.togglePlay", title: "Play / Pause", icon: "play" },
       ],
     });
     ctx.prompts.register({
