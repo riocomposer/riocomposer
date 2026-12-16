@@ -17,6 +17,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Prompts live in one catalog.** `PromptManager` (`main/services/prompts/`) owns every prompt; the built-in ones are in `catalog.ts`, with `{{variables}}` where data goes. Code asks for a prompt by id and only supplies data. `settings.views.overrides.<id>.agentPrompt` is the other source. All are listed read-only in the Prompts view.
 - **Views have a toolbar.** `ViewDefinition.toolbar` is a list of `{ command, title, icon }` shown in the title bar while the view is active. A button only runs a command.
 
+**Rio's model lives in two packages.** `packages/timeline` (`@riocomposer/timeline`) is pure TypeScript with no Node or DOM: the file schemas and format versions, script markers and word alignment, time resolution, `evaluate(timeline, t)`, and undoable `applyOp`/`History`. `packages/engine` (`@riocomposer/engine`, Node) loads workspaces and projects from disk, bundles workspace modules with esbuild, checks projects and scaffolds new ones. The `rio` command (`apps/riocomposer/bin/rio.js`, `src/cli/rio.ts`) opens the app (`rio <folder>`) or runs `rio new`, `rio check`, `rio timeline` headless. The `rio` built-in (`builtin-extensions/rio/`) is the app side: its host half owns the open workspace, the file watcher and undo; its UI half is the Rio view and the `rio.*`/`timeline.*` commands.
+
 The foundations live in `packages/ui` (`@riocomposer/ui`: theming, commands, keybindings, components including `DataGrid`, `SchemaForm` and `Markdown`), `packages/core` (`@riocomposer/core`: the Zod-based `schema` builder) and `packages/sdk` (`@riocomposer/sdk`: the contract between the built-ins and the shell).
 
 ## Daily commands

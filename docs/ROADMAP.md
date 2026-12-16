@@ -11,7 +11,7 @@ Status: ✅ done · 🔨 in progress · ⏳ next · ○ later
 | # | Milestone | Status | What it delivers | HyperFrames comparison at the end |
 |---|---|---|---|---|
 | M0 | Direction | ✅ 2026-12-16 | Architecture design, ADRs 0001–0020, compositor spike | [Baseline](benchmarks/2026-12-15-m0-baseline.md): render speed and determinism of the spike vs `hyperframes render` |
-| M1 | Foundations | ⏳ | Open a workspace; versioned `*.rio.json` format + schema (0020); marker syntax in `script.md` and anchors (0017); `packages/timeline` (`evaluate`, undoable operations); operations as commands; module contract + loading + trust; headless engine with `rio check` and `rio timeline` (0019) | B1 described as a Rio file; **edit test E1–E4 through commands and file edits** (no UI yet) |
+| M1 | Foundations | ✅ 2026-12-16 (awaiting review) | Open a workspace; versioned `*.rio.json` format + schema (0020); marker syntax in `script.md` and anchors (0017); `packages/timeline` (`evaluate`, undoable operations); operations as commands; module contract + loading + trust; headless engine with `rio check` and `rio timeline` (0019) | [M1 comparison](benchmarks/2026-12-16-m1-foundations.md): B1 as a Rio file; E1–E4 through operations; E9 early |
 | M2 | Editor | ○ | Viewport (compositor) with the layer cache (0018), timeline, inspector; built-in text, image, shape; HTML clips (0016) and their fallback; a few transitions; `rio render` / `rio snapshot` and the agent's look-at-frame tool (0019) | **B1 + B2 (no narration) made in both**; full edit test E1–E8; render speed; preview fps |
 | M3 | Narration and audio | ○ | TTS with your own provider, word timestamps, word anchors; audio playback; export with audio | B2 with narration; **E9 (rewrite a line: does everything after it follow?)**; voice cost |
 | M4 | Agent workflow | ○ | Workspace skills; storyboard view + Approve; "draft an explainer from `script.md`" | **Same brief to Framey and to Rio's agent**: first-draft quality, time, number of corrections |
@@ -21,6 +21,6 @@ Status: ✅ done · 🔨 in progress · ⏳ next · ○ later
 
 ## Right now
 
-- **M1 Foundations** is next: start with its design conversation, then its plan.
+- **M1 Foundations** is built ([design](superpowers/specs/2026-12-16-m1-foundations-design.md), [plan](superpowers/plans/2026-12-16-m1-foundations.md)), waiting for the user's review. **M2 Editor** is next: start with its design conversation.
 - Open from M0: an HTML-clip fallback for Linux and software GPUs (ADR 0016) is owed before Rio ships outside macOS/Windows; it belongs to M2.
 - M1's reference case for markers: a voice-over says "Brazil", and a world map focuses on Brazil at that word; rewriting the line must keep them in sync (ADR 0017, edit test E9).

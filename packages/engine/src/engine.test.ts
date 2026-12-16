@@ -1,7 +1,12 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { evaluate, hasErrors, type Timeline } from "@riocomposer/timeline";
+import {
+  applyOp,
+  evaluate,
+  hasErrors,
+  type Timeline,
+} from "@riocomposer/timeline";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { checkProject, checkWorkspace } from "./check";
 import { formatTimeline } from "./print";
@@ -148,6 +153,71 @@ describe("the moving-square benchmark", () => {
     expect(formatTimeline(project)).toContain(
       "star             image        4s → 8s  start = clip:square.end",
     );
+  });
+});
+
+describe("edit test E1–E4 on the moving square, each one operation", () => {
+  const x = (t: Timeline, at: number) =>
+    evaluate(t, at, { fps: 30 }).layers.find((l) => l.clipId === "square")
+      ?.params.x;
+  const keyframes = [0, 1, 2, 3, 4].map((t) => ({
+    t,
+    value: t % 2 ? 1320 : 0,
+    ease: "inOut" as const,
+  }));
+
+  it("E1: changes the ease", () => {
+    const linear = keyframes.map((k) => ({ ...k, ease: "linear" as const }));
+    const { timeline } = applyOp(MOVING_SQUARE, {
+      op: "setParam",
+      clipId: "square",
+      name: "x",
+      value: { keyframes: linear },
+    });
+    expect(x(timeline, 0.2)).toBeCloseTo(264);
+    expect(x(MOVING_SQUARE, 0.2)).toBeLessThan(100);
+  });
+
+  it("E2: changes how far it moves", () => {
+    const shorter = keyframes.map((k) => ({ ...k, value: k.value ? 600 : 0 }));
+    const { timeline } = applyOp(MOVING_SQUARE, {
+      op: "setParam",
+      clipId: "square",
+      name: "x",
+      value: { keyframes: shorter },
+    });
+    expect(x(timeline, 1)).toBe(600);
+  });
+
+  it("E3: moves the star to a new place at a given moment", () => {
+    const { timeline } = applyOp(MOVING_SQUARE, {
+      op: "setParam",
+      clipId: "star",
+      name: "x",
+      value: {
+        keyframes: [
+          { t: 0, value: 860 },
+          { t: 2, value: 200, ease: "inOut" },
+        ],
+      },
+    });
+    expect(
+      evaluate(timeline, 6, { fps: 30 }).layers.find((l) => l.clipId === "star")
+        ?.params.x,
+    ).toBe(200);
+  });
+
+  it("E4: changes a clip's start and length, and its animation and what follows move with it", () => {
+    const { timeline } = applyOp(MOVING_SQUARE, {
+      op: "updateClip",
+      clipId: "square",
+      changes: { start: 1, duration: 3 },
+    });
+    expect(x(timeline, 2)).toBe(1320);
+    const star = evaluate(timeline, 4.5, { fps: 30 }).layers.find(
+      (l) => l.clipId === "star",
+    );
+    expect(star?.localTime).toBeCloseTo(0.5);
   });
 });
 
