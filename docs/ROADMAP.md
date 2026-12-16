@@ -10,12 +10,12 @@ Status: ✅ done · 🔨 in progress · ⏳ next · ○ later
 
 | # | Milestone | Status | What it delivers | HyperFrames comparison at the end |
 |---|---|---|---|---|
-| M0 | Direction | ✅ 2026-12-15 | Architecture design, ADRs 0001–0016, compositor spike | [Baseline](benchmarks/2026-12-15-m0-baseline.md): render speed and determinism of the spike vs `hyperframes render` |
-| M1 | Foundations | ⏳ | Open a workspace; `*.rio.json` format + schema; `packages/timeline` (`evaluate`, undoable operations); operations as commands; module contract + loading + trust | B1 described as a Rio file; **edit test E1–E4 through commands and file edits** (no UI yet) |
-| M2 | Editor | ○ | Viewport (compositor), timeline, inspector; built-in text, image, shape; HTML clips (ADR 0016); a few transitions | **B1 + B2 (no narration) made in both**; full edit test E1–E8; render speed; preview fps |
+| M0 | Direction | ✅ 2026-12-16 | Architecture design, ADRs 0001–0020, compositor spike | [Baseline](benchmarks/2026-12-15-m0-baseline.md): render speed and determinism of the spike vs `hyperframes render` |
+| M1 | Foundations | ⏳ | Open a workspace; versioned `*.rio.json` format + schema (0020); marker syntax in `script.md` and anchors (0017); `packages/timeline` (`evaluate`, undoable operations); operations as commands; module contract + loading + trust; headless engine with `rio check` and `rio timeline` (0019) | B1 described as a Rio file; **edit test E1–E4 through commands and file edits** (no UI yet) |
+| M2 | Editor | ○ | Viewport (compositor) with the layer cache (0018), timeline, inspector; built-in text, image, shape; HTML clips (0016) and their fallback; a few transitions; `rio render` / `rio snapshot` and the agent's look-at-frame tool (0019) | **B1 + B2 (no narration) made in both**; full edit test E1–E8; render speed; preview fps |
 | M3 | Narration and audio | ○ | TTS with your own provider, word timestamps, word anchors; audio playback; export with audio | B2 with narration; **E9 (rewrite a line: does everything after it follow?)**; voice cost |
 | M4 | Agent workflow | ○ | Workspace skills; storyboard view + Approve; "draft an explainer from `script.md`" | **Same brief to Framey and to Rio's agent**: first-draft quality, time, number of corrections |
-| M5 | Video and effects | ○ | Video clips (WebCodecs, exact frames); transition and effect library; reusable workspace modules | B3 with footage; E10–E12 (effects on any layer, fix-once reuse) |
+| M5 | Video and effects | ○ | Video clips (WebCodecs, exact frames); transition and effect library; reusable workspace modules; import HyperFrames pages with their GSAP tweens turned into editable Rio keyframes | B3 with footage; E10–E12 (effects on any layer, fix-once reuse) |
 | M6 | Generation | ○ | Image/video/music providers with your own keys, local fallbacks, lock file, regenerate | **Proving milestone:** B3 complete in both; provider freedom; cost per video |
 | M7 | Characters | ○ | Characters, lip-sync, drawn instructions for the agent | B4 (a character scene) in both |
 
@@ -23,3 +23,4 @@ Status: ✅ done · 🔨 in progress · ⏳ next · ○ later
 
 - **M1 Foundations** is next: start with its design conversation, then its plan.
 - Open from M0: an HTML-clip fallback for Linux and software GPUs (ADR 0016) is owed before Rio ships outside macOS/Windows; it belongs to M2.
+- M1's reference case for markers: a voice-over says "Brazil", and a world map focuses on Brazil at that word; rewriting the line must keep them in sync (ADR 0017, edit test E9).

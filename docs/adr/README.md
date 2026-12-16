@@ -10,7 +10,7 @@ One file per decision, numbered, never rewritten. A changed decision gets a new 
 | [0004](0004-timeline-document-is-the-truth.md) | The timeline document is the source of truth; modules are code | Accepted |
 | [0005](0005-one-edit-path-for-user-and-agent.md) | User and agent edit through the same operations | Accepted |
 | [0006](0006-parameter-values-and-modulation.md) | Parameters are value, keyframes or binding | Accepted |
-| [0007](0007-narration-anchored-time.md) | Time is seconds or an anchor; narration drives timing | Accepted |
+| [0007](0007-narration-anchored-time.md) | Time is seconds or an anchor; narration drives timing | Accepted (amended by 0017) |
 | [0008](0008-own-webgl2-compositor.md) | Rio’s own WebGL2 compositor, the same for preview and export | Accepted (amended by 0015) |
 | [0009](0009-shader-modules.md) | How shaders are supported | Accepted |
 | [0010](0010-workspace-layout-and-json.md) | Workspace layout and JSON project files | Accepted |
@@ -20,3 +20,7 @@ One file per decision, numbered, never rewritten. A changed decision gets a new 
 | [0014](0014-export-webcodecs.md) | Export via WebCodecs and Mediabunny, with an ffmpeg fallback | Accepted |
 | [0015](0015-every-clip-renders-to-a-texture.md) | Every clip renders to a texture; HTML is a first-class backend | Accepted |
 | [0016](0016-html-clips-via-html-in-canvas.md) | HTML clips render in-process with HTML-in-canvas | Accepted |
+| [0017](0017-markers-live-in-the-script.md) | Markers live in the script text, next to their word | Accepted |
+| [0018](0018-layer-cache-from-determinism.md) | The compositor caches layers, keyed by their evaluated inputs | Accepted |
+| [0019](0019-headless-engine-and-cli.md) | A headless engine and CLI, so any agent can work on Rio projects | Accepted |
+| [0020](0020-versioned-file-format.md) | Project files carry a format version and are upgraded automatically | Accepted |

@@ -1,6 +1,6 @@
 # 0007. Time is seconds or an anchor; narration drives timing
 
-- Status: Accepted
+- Status: Accepted (amended by 0017)
 - Date: 2026-12-15
 
 ## Context
