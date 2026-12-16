@@ -1,0 +1,302 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { evaluate, hasErrors, type Timeline } from "@riocomposer/timeline";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { checkProject, checkWorkspace } from "./check";
+import { formatTimeline } from "./print";
+import { createProject, createWorkspace } from "./scaffold";
+import {
+  findWorkspaceRoot,
+  loadProject,
+  loadWorkspace,
+  saveTimeline,
+} from "./workspace";
+
+let root: string;
+const trusted = { runModules: true };
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "rio-engine-"));
+  await createWorkspace(root, "Test");
+});
+afterEach(() => rm(root, { recursive: true, force: true }));
+
+const write = async (path: string, content: unknown) => {
+  const full = join(root, path);
+  await mkdir(join(full, ".."), { recursive: true });
+  await writeFile(
+    full,
+    typeof content === "string" ? content : JSON.stringify(content),
+  );
+};
+
+const setTimeline = (project: string, timeline: Timeline) =>
+  write(`projects/${project}/timelines/main.rio.json`, timeline);
+
+/** B1: a square slides right and back twice with ease, then a star pops in and spins. */
+const MOVING_SQUARE: Timeline = {
+  format: 1,
+  tracks: [
+    {
+      id: "bg",
+      clips: [
+        {
+          id: "bg",
+          module: "rect",
+          start: 0,
+          duration: 8,
+          params: { width: 1920, height: 1080, color: "#111111" },
+        },
+      ],
+    },
+    {
+      id: "square",
+      clips: [
+        {
+          id: "square",
+          module: "rect",
+          start: 0,
+          duration: 4,
+          params: {
+            y: 440,
+            color: "#3b82f6",
+            x: {
+              keyframes: [0, 1, 2, 3, 4].map((t) => ({
+                t,
+                value: t % 2 ? 1320 : 0,
+                ease: "inOut" as const,
+              })),
+            },
+          },
+        },
+      ],
+    },
+    {
+      id: "star",
+      clips: [
+        {
+          id: "star",
+          module: "image",
+          start: { at: "clip:square.end" },
+          duration: 4,
+          params: {
+            src: "assets/star.svg",
+            x: 860,
+            y: 440,
+            scale: {
+              keyframes: [
+                { t: 0, value: 0 },
+                { t: 0.5, value: 1, ease: "out" },
+                { t: 4, value: 1.5 },
+              ],
+            },
+            rotation: {
+              keyframes: [
+                { t: 0.5, value: 0 },
+                { t: 4, value: 360 },
+              ],
+            },
+          },
+        },
+      ],
+    },
+  ],
+};
+
+describe("a new workspace", () => {
+  it("is found from inside a project and checks clean", async () => {
+    await createProject(root, "demo");
+    expect(
+      await findWorkspaceRoot(join(root, "projects", "demo", "timelines")),
+    ).toBe(root);
+    const check = await checkWorkspace(await loadWorkspace(root, trusted));
+    const all = [
+      ...check.diagnostics,
+      ...check.projects.flatMap((p) => p.diagnostics),
+    ];
+    expect(all.filter((d) => d.severity !== "info")).toEqual([]);
+    expect(check.projects.map((p) => p.name)).toEqual(["demo"]);
+  });
+
+  it("refuses a second project with the same name", async () => {
+    await createProject(root, "demo");
+    await expect(createProject(root, "demo")).rejects.toThrow("already exists");
+  });
+});
+
+describe("the moving-square benchmark", () => {
+  it("is expressed and evaluated", async () => {
+    await createProject(root, "b1");
+    await setTimeline("b1", MOVING_SQUARE);
+    const project = await loadProject(await loadWorkspace(root, trusted), "b1");
+    expect(checkProject(project).filter((d) => d.severity !== "info")).toEqual(
+      [],
+    );
+    const at = (t: number) =>
+      evaluate(project.timeline as Timeline, t, {
+        fps: 30,
+        resolved: project.resolved,
+      });
+    expect(at(0.5).layers.find((l) => l.clipId === "square")?.params.x).toBe(
+      660,
+    );
+    expect(at(1).layers.find((l) => l.clipId === "square")?.params.x).toBe(
+      1320,
+    );
+    expect(at(5).layers.map((l) => l.clipId)).toEqual(["bg", "star"]);
+    expect(formatTimeline(project)).toContain(
+      "star             image        4s → 8s  start = clip:square.end",
+    );
+  });
+});
+
+describe("the Brazil marker", () => {
+  it("follows its word when the narration changes", async () => {
+    await createProject(root, "silicon");
+    await write(
+      "projects/silicon/script.md",
+      "Most silicon comes from a few places, and one of them is Brazil{#brazil}.\n",
+    );
+    const words = (text: string) =>
+      text
+        .split(" ")
+        .map((w, i) => ({ text: w, start: i * 0.5, end: i * 0.5 + 0.4 }));
+    await write(
+      "projects/silicon/narration/words.json",
+      words("Most silicon comes from a few places and one of them is Brazil"),
+    );
+    await setTimeline("silicon", {
+      format: 1,
+      tracks: [
+        {
+          id: "t",
+          clips: [
+            {
+              id: "label",
+              module: "text",
+              start: { at: "marker:brazil", offset: -0.4 },
+              duration: 2,
+              params: { text: "Brazil" },
+            },
+          ],
+        },
+      ],
+    });
+    const ws = await loadWorkspace(root, trusted);
+    let project = await loadProject(ws, "silicon");
+    checkProject(project);
+    expect(project.resolved?.clips.get("label")?.start).toBeCloseTo(
+      12 * 0.5 - 0.4,
+    );
+
+    await write(
+      "projects/silicon/script.md",
+      "Silicon is sand. Most of it comes from a few places, and one of them is Brazil{#brazil}.\n",
+    );
+    await write(
+      "projects/silicon/narration/words.json",
+      words(
+        "Silicon is sand Most of it comes from a few places and one of them is Brazil",
+      ),
+    );
+    project = await loadProject(ws, "silicon");
+    checkProject(project);
+    expect(project.resolved?.clips.get("label")?.start).toBeCloseTo(
+      16 * 0.5 - 0.4,
+    );
+  });
+});
+
+describe("modules", () => {
+  it("loads a workspace module and checks params against it", async () => {
+    await write(
+      "modules/world-map.ts",
+      `import { defineModule, z } from "rio";\nexport default defineModule({ kind: "visual", title: "World map", params: z.object({ focus: z.enum(["world", "brazil"]).default("world") }) });\n`,
+    );
+    await createProject(root, "p");
+    await setTimeline("p", {
+      format: 1,
+      tracks: [
+        {
+          id: "t",
+          clips: [
+            {
+              id: "map",
+              module: "world-map",
+              start: 0,
+              duration: 2,
+              params: {
+                focus: {
+                  keyframes: [
+                    { t: 0, value: "world" },
+                    { t: 1, value: "chile" },
+                  ],
+                },
+                zoom: 2,
+              },
+            },
+          ],
+        },
+      ],
+    });
+    const diagnostics = checkProject(
+      await loadProject(await loadWorkspace(root, trusted), "p"),
+    );
+    expect(
+      diagnostics.filter((d) => d.severity === "error").map((d) => d.path),
+    ).toEqual([
+      "tracks[0].clips[0].params.focus.keyframes[1].value",
+      "tracks[0].clips[0].params.zoom",
+    ]);
+  });
+
+  it("reports a broken module and still loads the others", async () => {
+    await write("modules/broken.ts", "export default defineModule({ kind: ");
+    await write(
+      "modules/ok.ts",
+      `import { defineModule, z } from "rio";\nexport default defineModule({ kind: "effect", title: "OK", params: z.object({}) });\n`,
+    );
+    const ws = await loadWorkspace(root, trusted);
+    expect(ws.modules.has("ok")).toBe(true);
+    expect(ws.diagnostics).toHaveLength(1);
+    expect(ws.diagnostics[0]?.file).toBe("modules/broken.ts");
+  });
+
+  it("lets a project module shadow a workspace one", async () => {
+    const mod = (title: string) =>
+      `import { defineModule, z } from "rio";\nexport default defineModule({ kind: "visual", title: "${title}", params: z.object({}) });\n`;
+    await write("modules/card.ts", mod("Shared"));
+    await createProject(root, "p");
+    await write("projects/p/modules/card.ts", mod("Own"));
+    const project = await loadProject(await loadWorkspace(root, trusted), "p");
+    expect(project.modules.get("card")?.title).toBe("Own");
+  });
+
+  it("does not run workspace code when untrusted", async () => {
+    await write("modules/card.ts", "throw new Error('ran')");
+    const ws = await loadWorkspace(root, { runModules: false });
+    expect(ws.modules.has("card")).toBe(false);
+    expect(ws.diagnostics).toEqual([]);
+  });
+});
+
+describe("saving", () => {
+  it("refuses to write a timeline made by a newer Rio", async () => {
+    await createProject(root, "p");
+    await setTimeline("p", { format: 2, tracks: [] } as unknown as Timeline);
+    const project = await loadProject(await loadWorkspace(root, trusted), "p");
+    expect(hasErrors(project.diagnostics)).toBe(true);
+    await expect(
+      saveTimeline(project, { format: 1, tracks: [] }),
+    ).rejects.toThrow("newer Rio");
+    expect(
+      JSON.parse(
+        await readFile(
+          join(root, "projects/p/timelines/main.rio.json"),
+          "utf8",
+        ),
+      ).format,
+    ).toBe(2);
+  });
+});
