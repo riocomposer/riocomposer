@@ -1,11 +1,18 @@
 import type { Diagnostic } from "./diagnostics";
 import { ease, interpolateValue } from "./interpolate";
-import { type ResolvedTimeline, resolveTimeline } from "./resolve";
+import {
+  type PlacedCue,
+  type ResolvedTimeline,
+  resolveTimeline,
+} from "./resolve";
 import {
   BIND_SOURCES,
   type Binding,
   type Clip,
+  type Cue,
+  type Follow,
   isBinding,
+  isFollow,
   isKeyframes,
   type Keyframe,
   type Timeline,
@@ -24,6 +31,8 @@ export type Layer = {
   progress: number;
   duration: number;
   params: Record<string, unknown>;
+  /** For each param that follows cues: the move it is making, for modules that draw the move themselves. */
+  cues?: Record<string, CueState>;
   /** Shader passes on this layer's picture, with their params at this moment. */
   effects: { module: string; params: Record<string, unknown> }[];
   /** While this clip arrives: blend from `from` (the previous clip on its track) with this module. */
@@ -35,10 +44,25 @@ export type Layer = {
   };
 };
 
+/**
+ * Where a param that follows cues is: moving from one cue's value to the
+ * next. `progress` is eased, 0 at the start of the move and 1 once it has
+ * arrived. Before the first cue, `from` and `to` are both the initial value.
+ */
+export type CueState = {
+  from: unknown;
+  to: unknown;
+  progress: number;
+  /** The marker whose cue `to` came from. */
+  cue?: string;
+};
+
 export type EvaluateContext = {
   fps: number;
   /** Markers from outside the timeline (the script's). */
   markers?: Record<string, number>;
+  /** Cues of markers from outside the timeline (the script's), by marker id. */
+  cues?: Record<string, Cue>;
   /** Pass a resolution to reuse it across frames. */
   resolved?: ResolvedTimeline;
   file?: string;
@@ -85,6 +109,36 @@ const keyframeValue = (
 
 type ParamValues = Record<string, unknown>;
 
+const DEFAULT_TRANSITION = 0.8;
+
+/** Where a param that follows cues is at absolute time `time`. */
+export const followState = (
+  name: string,
+  follow: Follow,
+  cues: readonly PlacedCue[],
+  time: number,
+): CueState => {
+  const steps = cues.filter((c) => name in c.cue);
+  const transition = follow.transition ?? DEFAULT_TRANSITION;
+  const lead = follow.lead ?? transition;
+  let from: unknown = follow.initial;
+  let state: CueState = { from, to: from, progress: 1 };
+  for (const step of steps) {
+    const begins = step.time - lead;
+    if (time < begins) break;
+    const to = step.cue[name];
+    const raw = transition <= 0 ? 1 : Math.min(1, (time - begins) / transition);
+    state = {
+      from,
+      to,
+      progress: ease(follow.ease ?? "inOut", raw),
+      cue: step.id,
+    };
+    from = to;
+  }
+  return state;
+};
+
 /** Every param's value at a clip-local time. */
 export const evaluateParams = (
   values: Record<string, unknown> | undefined,
@@ -94,6 +148,7 @@ export const evaluateParams = (
   report: (path: string, diagnostic: Omit<Diagnostic, "path">) => void,
   path: string,
   time = span.start + local,
+  cueStates?: Record<string, CueState>,
 ): ParamValues => {
   const sources = {
     time,
@@ -118,6 +173,13 @@ export const evaluateParams = (
       });
       placed.sort((a, b) => a.t - b.t);
       params[name] = keyframeValue(placed, local);
+    } else if (isFollow(value)) {
+      const state = followState(name, value, resolved.cues, time);
+      if (cueStates) cueStates[name] = state;
+      params[name] =
+        state.from === undefined
+          ? state.to
+          : interpolateValue(state.from, state.to, state.progress);
     } else if (isBinding(value)) {
       const bound = bindingValue(value, sources);
       if (bound === undefined) {
@@ -141,7 +203,7 @@ export const evaluate = (
   ctx: EvaluateContext,
 ): Frame => {
   const resolved =
-    ctx.resolved ?? resolveTimeline(timeline, ctx.markers, ctx.file);
+    ctx.resolved ?? resolveTimeline(timeline, ctx.markers, ctx.file, ctx.cues);
   const frame = Math.round(t * ctx.fps);
   const time = frame / ctx.fps;
   const diagnostics: Diagnostic[] = [...resolved.diagnostics];
@@ -172,6 +234,7 @@ export const evaluate = (
       const { clip, clipIndex, span } = entry;
       const path = `tracks[${trackIndex}].clips[${clipIndex}]`;
       const at = { start: span.start, duration: clip.duration };
+      const cueStates: Record<string, CueState> = {};
       return {
         clipId: clip.id,
         trackId: track.id,
@@ -188,7 +251,9 @@ export const evaluate = (
           report,
           `${path}.params`,
           span.start + local,
+          cueStates,
         ),
+        ...(Object.keys(cueStates).length ? { cues: cueStates } : {}),
         effects: (clip.effects ?? []).map((effect, i) => ({
           module: effect.module,
           params: evaluateParams(

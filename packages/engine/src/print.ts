@@ -40,10 +40,13 @@ export const formatTimeline = (project: LoadedProject, at?: number): string => {
     project.script?.markers.filter((m) => !(m.id in resolved.markers)) ?? [];
   if (markers.length || scriptOnly.length) {
     lines.push("", "markers");
-    for (const [id, time] of markers)
+    const cueOf = new Map(resolved.cues.map((c) => [c.id, c.cue]));
+    for (const [id, time] of markers) {
+      const cue = cueOf.get(id);
       lines.push(
-        `  ${id.padEnd(16)} ${secs(time)}${id in project.scriptMarkers ? `  (script: "${project.script?.words[project.script.markers.find((m) => m.id === id)?.wordIndex ?? -1]?.text}")` : ""}`,
+        `  ${id.padEnd(16)} ${secs(time)}${id in project.scriptMarkers ? `  (script: "${project.script?.words[project.script.markers.find((m) => m.id === id)?.wordIndex ?? -1]?.text}")` : ""}${cue ? `  cue ${JSON.stringify(cue)}` : ""}`,
       );
+    }
     for (const m of scriptOnly)
       lines.push(
         `  ${m.id.padEnd(16)} unplaced  (script: "${project.script?.words[m.wordIndex]?.text}")`,
@@ -79,8 +82,16 @@ export const formatTimeline = (project: LoadedProject, at?: number): string => {
       lines.push(
         `  ${layer.clipId} (${layer.module}, ${Math.round(layer.progress * 100)}%)`,
       );
-      for (const [name, value] of Object.entries(layer.params))
-        lines.push(`    ${name} = ${short(value)}`);
+      for (const [name, value] of Object.entries(layer.params)) {
+        const move = layer.cues?.[name];
+        const moving =
+          move && move.progress < 1
+            ? `  (moving ${short(move.from)} → ${short(move.to)}, ${Math.round(move.progress * 100)}%, cue ${move.cue})`
+            : move?.cue
+              ? `  (cue ${move.cue})`
+              : "";
+        lines.push(`    ${name} = ${short(value)}${moving}`);
+      }
     }
   }
 

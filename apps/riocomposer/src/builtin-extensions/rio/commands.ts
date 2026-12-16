@@ -396,7 +396,7 @@ export const registerRioCommands = (
     op<{ project?: string; marker: never }>(
       "timeline.setMarker",
       "Set Marker",
-      "Adds or moves a timeline marker (a beat, a cut, a plain time). Narration markers live in script.md as Word{#id}.",
+      'Adds or moves a timeline marker (a beat, a cut, a plain time). A marker may carry a cue, e.g. { "focus": "GB" }, for params that follow cues. Narration markers live in script.md as Word{#id} or Word{#id focus=GB}.',
       { marker: parts.marker },
       ["marker"],
       (a) => ({ op: "setMarker", marker: a.marker }),

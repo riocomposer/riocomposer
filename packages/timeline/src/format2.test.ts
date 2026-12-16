@@ -10,7 +10,7 @@ describe("format 2", () => {
       "timeline",
       JSON.stringify({ format: 1, tracks: [] }),
     );
-    expect(result.value?.format).toBe(2);
+    expect(result.value?.format).toBe(3);
     expect(result.upgradedFrom).toBe(1);
   });
 });
@@ -120,6 +120,7 @@ describe("built-in modules", () => {
       color: "#ff0000",
     });
     const size = BUILTIN_MODULES.rect?.draw?.({
+      cues: {},
       ctx: ctx as never,
       width: 1920,
       height: 1080,

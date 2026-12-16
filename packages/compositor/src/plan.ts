@@ -1,4 +1,5 @@
 import {
+  type CueState,
   type Layer,
   type ModuleDefinition,
   TRANSFORM_KEYS,
@@ -32,6 +33,8 @@ export type PlannedLayer = {
   /** Same key as last time → reuse the layer's picture, no drawing or upload. */
   key: string;
   assets: string[];
+  /** The moves of params that follow cues (ADR 0024). */
+  cues: Record<string, CueState>;
   time: number;
   progress: number;
   duration: number;
@@ -106,6 +109,7 @@ export const planFrame = (
       layer.module,
       params,
       def.dynamic ? layer.localTime : null,
+      layer.cues ?? null,
       effects.map((e) => [e.module, e.params]),
       assets.map((src) => [src, readyAssets(src)]),
     ]);
@@ -119,6 +123,7 @@ export const planFrame = (
       key,
       assets,
       time: layer.localTime,
+      cues: layer.cues ?? {},
       progress: layer.progress,
       duration: layer.duration,
     };

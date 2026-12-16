@@ -1,11 +1,12 @@
 import { Compositor, type RenderStats } from "@riocomposer/compositor";
 import type { WidgetProps } from "@riocomposer/sdk";
-import { evaluate, resolveTimeline } from "@riocomposer/timeline";
+import { evaluate } from "@riocomposer/timeline";
 import { Button } from "@riocomposer/ui";
 import { ChevronLeft, ChevronRight, Pause, Play, SkipBack } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { editorState, useEditorState } from "./editorState";
 import { assetLoader, useProjectModules } from "./rendererModules";
+import { resolveProject } from "./resolveProject";
 import { useRio } from "./useRio";
 
 const clock = (t: number) => {
@@ -31,21 +32,9 @@ export const ViewportWidget = ({ ctx, isFocused }: WidgetProps) => {
   const dir = project?.dir;
   const root = project?.root;
 
-  const scriptMarkers = useMemo(
-    () =>
-      Object.fromEntries(
-        (project?.scriptMarkers ?? [])
-          .filter((m) => m.time !== undefined)
-          .map((m) => [m.id, m.time as number]),
-      ),
-    [project],
-  );
   const resolved = useMemo(
-    () =>
-      project?.timeline
-        ? resolveTimeline(project.timeline, scriptMarkers)
-        : undefined,
-    [project, scriptMarkers],
+    () => (project ? resolveProject(project) : undefined),
+    [project],
   );
 
   useEffect(() => {

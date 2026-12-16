@@ -1,5 +1,5 @@
 import type { Diagnostic } from "./diagnostics";
-import type { TimedWord } from "./schema";
+import type { Cue, TimedWord } from "./schema";
 
 export type ScriptWord = {
   text: string;
@@ -8,7 +8,13 @@ export type ScriptWord = {
   line: number;
 };
 
-export type ScriptMarker = { id: string; wordIndex: number; line: number };
+export type ScriptMarker = {
+  id: string;
+  wordIndex: number;
+  line: number;
+  /** Values for params that follow cues: `Brazil{focus=BR}`. */
+  cue?: Cue;
+};
 
 export type ParsedScript = {
   words: ScriptWord[];
@@ -24,11 +30,39 @@ export const normalizeWord = (text: string): string =>
     .replace(/[^\p{L}\p{N}]/gu, "");
 
 const TOKEN =
-  /\{#([A-Za-z0-9_-]+)\}|\[[^\]]*\]\([^)]*\)|\[[^\]]*\]|<!--[\s\S]*?-->|[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu;
+  /\{([^{}\n]*)\}|\[[^\]]*\]\([^)]*\)|\[[^\]]*\]|<!--[\s\S]*?-->|[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu;
+
+const TAG_ITEM =
+  /#([A-Za-z0-9_-]+)|([A-Za-z_][A-Za-z0-9_.-]*)=("([^"]*)"|[^\s"]+)|(\S+)/g;
+
+/** A bare cue value is a number, true, false or null when it reads as one, else text. */
+const cueValue = (raw: string): unknown => {
+  if (/^-?\d+(\.\d+)?$/.test(raw)) return Number(raw);
+  if (raw === "true" || raw === "false") return raw === "true";
+  if (raw === "null") return null;
+  return raw;
+};
+
+/** `#id focus=BR label="São Paulo"` → its id and cue; `bad` lists what could not be read. */
+const readTag = (body: string) => {
+  let id: string | undefined;
+  const cue: Cue = {};
+  const bad: string[] = [];
+  for (const m of body.matchAll(TAG_ITEM)) {
+    if (m[1]) id = m[1];
+    else if (m[2])
+      cue[m[2]] = m[4] !== undefined ? m[4] : cueValue(m[3] as string);
+    else if (m[5]) bad.push(m[5]);
+  }
+  return { id, cue: Object.keys(cue).length ? cue : undefined, bad };
+};
 
 /**
  * Reads `script.md`: the words that are spoken, and the markers on them.
- * A marker is `{#id}` right after its word: `one of them is Brazil{#brazil}.`
+ * A marker is a tag right after its word: `Brazil{#brazil}` names a moment;
+ * `Brazil{focus=BR}` or `Brazil{#brazil focus=BR}` also gives params that
+ * follow cues their value there (ADR 0024). A tag without an id is named
+ * `cue-1`, `cue-2`… in order.
  * Headings, `[stage directions]` and HTML comments are not spoken; a link's text is.
  */
 export const parseScript = (markdown: string, file?: string): ParsedScript => {
@@ -36,6 +70,7 @@ export const parseScript = (markdown: string, file?: string): ParsedScript => {
   const markers: ScriptMarker[] = [];
   const diagnostics: Diagnostic[] = [];
   const seen = new Set<string>();
+  let unnamed = 0;
 
   const lines = markdown
     .replace(/<!--[\s\S]*?-->/g, (c) => c.replace(/[^\n]/g, " "))
@@ -44,8 +79,19 @@ export const parseScript = (markdown: string, file?: string): ParsedScript => {
     const line = lineIndex + 1;
     if (/^\s{0,3}#{1,6}\s/.test(raw)) return;
     for (const match of raw.matchAll(TOKEN)) {
-      const [token, markerId] = match;
-      if (markerId) {
+      const [token, tagBody] = match;
+      if (tagBody !== undefined) {
+        const tag = readTag(tagBody);
+        if (tag.bad.length || (!tag.id && !tag.cue)) {
+          diagnostics.push({
+            severity: "error",
+            file,
+            path: `line ${line}`,
+            message: `Cannot read the marker {${tagBody}}: write {#id}, {name=value} or both, e.g. {#brazil focus=BR}.`,
+          });
+          continue;
+        }
+        const markerId = tag.id ?? `cue-${++unnamed}`;
         if (seen.has(markerId)) {
           diagnostics.push({
             severity: "error",
@@ -65,7 +111,12 @@ export const parseScript = (markdown: string, file?: string): ParsedScript => {
           });
           continue;
         }
-        markers.push({ id: markerId, wordIndex: words.length - 1, line });
+        markers.push({
+          id: markerId,
+          wordIndex: words.length - 1,
+          line,
+          ...(tag.cue ? { cue: tag.cue } : {}),
+        });
         continue;
       }
       if (token.startsWith("[")) {

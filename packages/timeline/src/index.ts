@@ -8,10 +8,12 @@ export {
   type Severity,
 } from "./diagnostics";
 export {
+  type CueState,
   type EvaluateContext,
   evaluate,
   evaluateParams,
   type Frame,
+  followState,
   type Layer,
 } from "./evaluate";
 export { CURRENT_FORMAT, type ParsedFile, parseFile, UPGRADES } from "./format";
@@ -37,6 +39,7 @@ export {
 } from "./ops";
 export {
   type ClipSpan,
+  type PlacedCue,
   type ResolvedTimeline,
   resolveTimeline,
   timelineDuration,
@@ -48,13 +51,18 @@ export {
   type Binding,
   type Clip,
   ClipSchema,
+  type Cue,
+  CueSchema,
   EASES,
   type Ease,
   type Effect,
   EffectSchema,
   FILE_SCHEMAS,
   type FileKind,
+  type Follow,
+  FollowSchema,
   isBinding,
+  isFollow,
   isKeyframes,
   jsonSchemas,
   type Keyframe,

@@ -11,7 +11,7 @@ import {
 export const CURRENT_FORMAT: Record<FileKind, number> = {
   workspace: 1,
   project: 1,
-  timeline: 2,
+  timeline: 3,
 };
 
 type Upgrade = (json: Record<string, unknown>) => Record<string, unknown>;
@@ -23,6 +23,8 @@ export const UPGRADES: Record<FileKind, Record<number, Upgrade>> = {
   timeline: {
     // 2 added clip `effects` and `transition`; a format-1 timeline is already a valid format-2 one.
     1: (json) => json,
+    // 3 added marker `cue` and params that follow cues; a format-2 timeline is already a valid format-3 one.
+    2: (json) => json,
   },
 };
 

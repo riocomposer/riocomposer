@@ -293,6 +293,7 @@ export class RioHost {
         id: m.id,
         word: project.script?.words[m.wordIndex]?.text ?? "",
         time: project.scriptMarkers[m.id],
+        ...(m.cue ? { cue: m.cue } : {}),
       })),
       duration: resolved ? timelineDuration(resolved) : 0,
       diagnostics: state.diagnostics,

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { CueState } from "./evaluate";
 
 export const MODULE_KINDS = [
   "visual",
@@ -65,6 +66,12 @@ export type DrawContext<P = Record<string, unknown>> = {
   duration: number;
   /** A picture from the project's or workspace's assets, loaded before drawing; undefined if missing. */
   image(src: string): ImageLike | undefined;
+  /**
+   * For each param that follows cues (ADR 0024), the move it is making. A
+   * module that can move between values itself (a camera flying from one
+   * country to another) reads this; `params` holds Rio's own blend.
+   */
+  cues: Record<string, CueState>;
 };
 
 export type Size = { width: number; height: number };

@@ -345,6 +345,7 @@ export class Compositor {
           time: layer.time,
           progress: layer.progress,
           duration: layer.duration,
+          cues: layer.cues,
           image: (src) =>
             (this.images.get(src) ?? undefined) as ImageLike | undefined,
         });

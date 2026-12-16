@@ -1,6 +1,7 @@
 import { readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import {
+  type Cue,
   type Diagnostic,
   type ParsedScript,
   type ProjectFile,
@@ -48,6 +49,8 @@ export type LoadedProject = {
   words?: TimedWord[];
   /** Markers from the script, with their spoken times. */
   scriptMarkers: Record<string, number>;
+  /** Cues written on script markers (`Brazil{focus=BR}`), by marker id. */
+  scriptCues: Record<string, Cue>;
   modules: Map<string, ModuleInfo>;
   diagnostics: Diagnostic[];
   resolved?: ResolvedTimeline;
@@ -140,6 +143,7 @@ export const loadProject = async (
     dir,
     timelineNewer: false,
     scriptMarkers: {},
+    scriptCues: {},
     modules: new Map(workspace.modules),
     diagnostics,
   };
@@ -228,6 +232,9 @@ export const loadProject = async (
         rel(join(dir, project.file.script ?? "")),
     );
     project.scriptMarkers = markers.times;
+    project.scriptCues = Object.fromEntries(
+      project.script.markers.flatMap((m) => (m.cue ? [[m.id, m.cue]] : [])),
+    );
     diagnostics.push(...markers.diagnostics);
   }
   return project;

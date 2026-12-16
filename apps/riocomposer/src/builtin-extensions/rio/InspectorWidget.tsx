@@ -4,10 +4,10 @@ import {
   type Clip,
   evaluateParams,
   isBinding,
+  isFollow,
   isKeyframes,
   type Keyframe,
   type ModuleDefinition,
-  resolveTimeline,
   z,
 } from "@riocomposer/timeline";
 import { SchemaForm, SchemaFormBody, useSchemaForm } from "@riocomposer/ui";
@@ -15,6 +15,7 @@ import { useMemo } from "react";
 import { editorState, useEditorState } from "./editorState";
 import type { ProjectView } from "./protocol";
 import { useProjectModules } from "./rendererModules";
+import { resolveProject } from "./resolveProject";
 import { useRio } from "./useRio";
 
 type JsonField = {
@@ -34,6 +35,7 @@ const paramsForm = (
   def: ModuleDefinition,
   keyframed: Set<string>,
   bound: Set<string>,
+  followed: Set<string>,
 ) => {
   const json = z.toJSONSchema(def.params, {
     io: "input",
@@ -41,15 +43,24 @@ const paramsForm = (
   }) as { properties?: Record<string, JsonField> };
   const shape: Record<string, BaseSchema<unknown>> = {};
   for (const [name, field] of Object.entries(json.properties ?? {})) {
-    const marks = keyframed.has(name) ? " ◆" : bound.has(name) ? " ⛓" : "";
+    const follows = followed.has(name);
+    const marks = keyframed.has(name)
+      ? " ◆"
+      : follows
+        ? " ⚑"
+        : bound.has(name)
+          ? " ⛓"
+          : "";
     const description = [
       field.description,
       keyframed.has(name)
         ? "Animated: an edit sets a keyframe at the playhead."
         : undefined,
-      bound.has(name)
-        ? "Bound to a source; edit it in the file or ask the agent."
-        : undefined,
+      follows
+        ? "Follows the markers' cues: change the cues on the markers to change it."
+        : bound.has(name)
+          ? "Bound to a source; edit it in the file or ask the agent."
+          : undefined,
     ]
       .filter(Boolean)
       .join(" ");
@@ -121,9 +132,10 @@ const ClipForms = ({ project, clip, def, values, run }: ClipFormsProps) => {
     Object.keys(raw).filter((k) => isKeyframes(raw[k])),
   );
   const bound = new Set(Object.keys(raw).filter((k) => isBinding(raw[k])));
+  const followed = new Set(Object.keys(raw).filter((k) => isFollow(raw[k])));
   const paramSchema = useMemo(
-    () => paramsForm(def, keyframed, bound),
-    [def, keyframed, bound],
+    () => paramsForm(def, keyframed, bound, followed),
+    [def, keyframed, bound, followed],
   );
 
   const timing = useSchemaForm({
@@ -170,6 +182,10 @@ const ClipForms = ({ project, clip, def, values, run }: ClipFormsProps) => {
     onSubmit: () => undefined,
     onPatch: async (name, value) => {
       const current = raw[name];
+      if (isFollow(current))
+        throw new Error(
+          `"${name}" follows the markers' cues; change the cue on the marker where it should change.`,
+        );
       if (isBinding(current))
         throw new Error(
           `"${name}" is bound to ${current.bind}; change it in the timeline file or ask the agent.`,
@@ -236,15 +252,8 @@ export const InspectorWidget = ({ ctx }: WidgetProps) => {
   const { clip, track } = found;
   const def = modules.lookup(clip.module);
   const span = project.clips[clip.id];
-  const scriptMarkers = Object.fromEntries(
-    project.scriptMarkers
-      .filter((m) => m.time !== undefined)
-      .map((m) => [m.id, m.time as number]),
-  );
   const keyframedValues =
-    def && span
-      ? evaluateAt(project, clip, def, span, scriptMarkers, editor.time)
-      : {};
+    def && span ? evaluateAt(project, clip, def, span, editor.time) : {};
   const formKey = `${clip.id}:${JSON.stringify(clip)}:${Object.keys(clip.params ?? {}).some((k) => isKeyframes(clip.params?.[k])) ? editor.time : ""}`;
 
   return (
@@ -287,12 +296,10 @@ const evaluateAt = (
   clip: Clip,
   def: ModuleDefinition,
   span: { start: number; end: number },
-  markers: Record<string, number>,
   time: number,
 ): Record<string, unknown> => {
-  const timeline = project.timeline;
-  if (!timeline) return {};
-  const resolved = resolveTimeline(timeline, markers);
+  const resolved = resolveProject(project);
+  if (!resolved) return {};
   const duration = span.end - span.start;
   const local = Math.max(0, Math.min(time - span.start, duration));
   const values = evaluateParams(

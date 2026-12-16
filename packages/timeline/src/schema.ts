@@ -64,6 +64,34 @@ export const BindingSchema = z
   })
   .strict();
 
+export const FollowSchema = z
+  .object({
+    follow: z
+      .literal("cues")
+      .describe(
+        "Take the value from the cues of the markers, in time order: a marker's cue gives this param's value under the param's name.",
+      ),
+    transition: z
+      .number()
+      .min(0)
+      .optional()
+      .describe(
+        "Seconds the move from one cue's value to the next takes. Default 0.8.",
+      ),
+    lead: z
+      .number()
+      .optional()
+      .describe(
+        "Seconds before each cue the move starts. Default: the transition, so the value arrives exactly on the cue.",
+      ),
+    ease: z
+      .enum(EASES)
+      .optional()
+      .describe("How the move goes. Default inOut."),
+    initial: z.unknown().optional().describe("The value before the first cue."),
+  })
+  .strict();
+
 export const ParamValueSchema = z.unknown();
 
 const id = z
@@ -116,8 +144,19 @@ export const TrackSchema = z
   })
   .strict();
 
+export const CueSchema = z
+  .record(z.string(), z.unknown())
+  .describe(
+    'Values this marker gives to params that follow cues, by param name, e.g. { "focus": "BR" }.',
+  );
+
 export const MarkerSchema = z
-  .object({ id, at: TimeSchema, note: z.string().optional() })
+  .object({
+    id,
+    at: TimeSchema,
+    note: z.string().optional(),
+    cue: CueSchema.optional(),
+  })
   .strict();
 
 const format = z.number().int().positive().describe("The file format version.");
@@ -181,6 +220,8 @@ export type Effect = z.infer<typeof EffectSchema>;
 export type Transition = z.infer<typeof TransitionSchema>;
 export type Track = z.infer<typeof TrackSchema>;
 export type Marker = z.infer<typeof MarkerSchema>;
+export type Cue = z.infer<typeof CueSchema>;
+export type Follow = z.infer<typeof FollowSchema>;
 export type Timeline = z.infer<typeof TimelineSchema>;
 export type ProjectFile = z.infer<typeof ProjectSchema>;
 export type WorkspaceFile = z.infer<typeof WorkspaceSchema>;
@@ -199,6 +240,12 @@ export const isKeyframes = (value: unknown): value is Keyframes =>
   value !== null &&
   !Array.isArray(value) &&
   "keyframes" in value;
+
+export const isFollow = (value: unknown): value is Follow =>
+  typeof value === "object" &&
+  value !== null &&
+  !Array.isArray(value) &&
+  "follow" in value;
 
 export const isBinding = (value: unknown): value is Binding =>
   typeof value === "object" &&

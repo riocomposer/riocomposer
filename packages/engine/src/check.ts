@@ -1,8 +1,10 @@
 import { existsSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import {
   type Diagnostic,
+  FollowSchema,
   isBinding,
+  isFollow,
   isKeyframes,
   validateTimeline,
 } from "@riocomposer/timeline";
@@ -26,6 +28,7 @@ export const checkProject = (project: LoadedProject): Diagnostic[] => {
     timeline,
     project.scriptMarkers,
     file,
+    project.scriptCues,
   );
   project.resolved = resolved;
   diagnostics.push(...found);
@@ -38,6 +41,7 @@ export const checkProject = (project: LoadedProject): Diagnostic[] => {
   ) => diagnostics.push({ severity, file, path, message });
 
   /** One use of a module: it exists, it is the right kind, and its params fit its schema. */
+  const followed = new Set<string>();
   const checkUse = (
     moduleId: string,
     params: Record<string, unknown>,
@@ -76,6 +80,31 @@ export const checkProject = (project: LoadedProject): Diagnostic[] => {
         );
         continue;
       }
+      if (isFollow(value)) {
+        followed.add(name);
+        const shape = FollowSchema.safeParse(value);
+        if (!shape.success) {
+          report(
+            at,
+            `A param that follows cues is { "follow": "cues", "transition"?, "lead"?, "ease"?, "initial"? }: ${firstIssue(shape)}`,
+          );
+          continue;
+        }
+        if (value.initial !== undefined) {
+          const problem = firstIssue(field.safeParse(value.initial));
+          if (problem) report(`${at}.initial`, problem);
+        }
+        for (const c of resolved.cues) {
+          if (!(name in c.cue)) continue;
+          const problem = firstIssue(field.safeParse(c.cue[name]));
+          if (problem)
+            report(
+              at,
+              `Marker "${c.id}" cues ${name} = ${JSON.stringify(c.cue[name])}, which "${moduleId}" does not accept: ${problem}`,
+            );
+        }
+        continue;
+      }
       if (isBinding(value)) continue;
       if (isKeyframes(value)) {
         value.keyframes.forEach((k, i) => {
@@ -89,7 +118,7 @@ export const checkProject = (project: LoadedProject): Diagnostic[] => {
     }
     const literal = Object.fromEntries(
       Object.entries(params).filter(
-        ([, v]) => !isKeyframes(v) && !isBinding(v),
+        ([, v]) => !isKeyframes(v) && !isBinding(v) && !isFollow(v),
       ),
     );
     const parsed = module.definition.assets
@@ -147,6 +176,26 @@ export const checkProject = (project: LoadedProject): Diagnostic[] => {
       }
     });
   });
+  if (!skipped) {
+    const own = new Map((timeline.markers ?? []).map((m, i) => [m.id, i]));
+    for (const c of resolved.cues) {
+      const unused = Object.keys(c.cue).filter((k) => !followed.has(k));
+      if (!unused.length) continue;
+      const i = own.get(c.id);
+      diagnostics.push({
+        severity: "warning",
+        file:
+          i === undefined
+            ? relative(
+                project.workspace.root,
+                join(project.dir, project.file?.script ?? "script.md"),
+              )
+            : file,
+        path: i === undefined ? undefined : `markers[${i}].cue`,
+        message: `Marker "${c.id}" cues ${unused.join(", ")}, but no clip follows ${unused.length > 1 ? "them" : "it"}. Make a param follow cues: { "follow": "cues" }.`,
+      });
+    }
+  }
   return diagnostics;
 };
 

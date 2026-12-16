@@ -21,7 +21,13 @@ export type RioState = {
   diagnostics: Diagnostic[];
 };
 
-export type ScriptMarkerView = { id: string; word: string; time?: number };
+export type ScriptMarkerView = {
+  id: string;
+  word: string;
+  time?: number;
+  /** What it gives params that follow cues: `Brazil{focus=BR}`. */
+  cue?: Record<string, unknown>;
+};
 
 export type ProjectView = {
   name: string;

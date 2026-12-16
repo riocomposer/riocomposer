@@ -1,14 +1,20 @@
 import type { Diagnostic } from "./diagnostics";
 import { type ResolvedTimeline, resolveTimeline } from "./resolve";
-import type { Timeline } from "./schema";
+import type { Cue, Timeline } from "./schema";
 
 /** Everything wrong with a timeline that its schema cannot see: names, references, circles, overlaps. */
 export const validateTimeline = (
   timeline: Timeline,
   externalMarkers: Record<string, number> = {},
   file?: string,
+  externalCues: Record<string, Cue> = {},
 ): { resolved: ResolvedTimeline; diagnostics: Diagnostic[] } => {
-  const resolved = resolveTimeline(timeline, externalMarkers, file);
+  const resolved = resolveTimeline(
+    timeline,
+    externalMarkers,
+    file,
+    externalCues,
+  );
   const diagnostics = [...resolved.diagnostics];
   const trackIds = new Set<string>();
   timeline.tracks.forEach((track, ti) => {

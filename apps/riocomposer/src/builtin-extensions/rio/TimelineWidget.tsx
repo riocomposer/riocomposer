@@ -8,6 +8,15 @@ import { Problems } from "./Problems";
 import { type DragMode, dragClip } from "./timelineDrag";
 import { useRio } from "./useRio";
 
+const cueText = (cue: Record<string, unknown> | undefined) =>
+  cue
+    ? Object.entries(cue)
+        .map(
+          ([k, v]) => `${k}=${typeof v === "string" ? v : JSON.stringify(v)}`,
+        )
+        .join(" ")
+    : "";
+
 const secs = (n: number) => `${Number(n.toFixed(2))}s`;
 const timeText = (t: Time) =>
   typeof t === "number"
@@ -99,6 +108,10 @@ export const TimelineWidget = ({ ctx }: WidgetProps) => {
     );
 
   const ownMarkers = new Map((timeline?.markers ?? []).map((m) => [m.id, m]));
+  const cueOf = new Map<string, Record<string, unknown> | undefined>([
+    ...project.scriptMarkers.map((m) => [m.id, m.cue] as const),
+    ...(timeline?.markers ?? []).map((m) => [m.id, m.cue] as const),
+  ]);
   const scriptMarker = new Map(project.scriptMarkers.map((m) => [m.id, m]));
 
   const addMarker = () => {
@@ -259,6 +272,11 @@ export const TimelineWidget = ({ ctx }: WidgetProps) => {
                       <Flag className="size-3" />
                     )}
                     {id}
+                    {cueText(cueOf.get(id)) && (
+                      <span className="opacity-70">
+                        · {cueText(cueOf.get(id))}
+                      </span>
+                    )}
                   </span>
                 );
               })}

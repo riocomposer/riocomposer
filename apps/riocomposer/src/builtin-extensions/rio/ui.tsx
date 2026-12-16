@@ -19,7 +19,9 @@ const AGENT_PROMPT = `The user is working in Rio, an AI video editor, on the wor
 
 A workspace holds projects (projects/<name>/) that share modules/, assets/ and skills/. A project is text: project.rio.json (size, fps), timelines/main.rio.json (tracks of clips; the first track is at the back), and script.md (the narration, with markers right after words: Brazil{#brazil}).
 
-A clip is { id, module, start, duration, params }. A time is seconds or an anchor { "at": "marker:<id>" | "clip:<id>.start" | "clip:<id>.end", "offset"?: seconds }; anchor to narration markers so timing follows the words when the script changes. A param is a value, { "keyframes": [{ "t", "value", "ease"? }] } (t is seconds from the clip start, or an anchor) or { "bind": "clip.progress", "map"?: { "to": [a, b] } }.
+A clip is { id, module, start, duration, params }. A time is seconds or an anchor { "at": "marker:<id>" | "clip:<id>.start" | "clip:<id>.end", "offset"?: seconds }; anchor to narration markers so timing follows the words when the script changes. A param is a value, { "keyframes": [{ "t", "value", "ease"? }] } (t is seconds from the clip start, or an anchor) or { "bind": "clip.progress", "map"?: { "to": [a, b] } }, or { "follow": "cues" }.
+
+Beats are markers with cues. A marker can carry a cue, e.g. { "id": "uk", "at": 9.2, "cue": { "focus": "GB" } } in the timeline, or Brazil{#brazil focus=BR} in script.md (on the spoken word). A param written { "follow": "cues", "transition"?: seconds, "initial"?: value } takes each cue's value for its name, in time order, arriving on the cue. To add a beat, add a marker with a cue; do not add keyframes.
 
 Change timelines with the timeline.* commands (each is undoable), or by editing the files; Rio checks every edit. Look before and after: rio.timeline shows a project as text (with "at", what is on screen at that second), rio.listModules shows modules and their params, rio.check lists every problem. Fix every error you cause.`;
 

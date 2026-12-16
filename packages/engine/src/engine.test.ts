@@ -359,7 +359,7 @@ describe("modules", () => {
 describe("saving", () => {
   it("refuses to write a timeline made by a newer Rio", async () => {
     await createProject(root, "p");
-    await setTimeline("p", { format: 3, tracks: [] } as unknown as Timeline);
+    await setTimeline("p", { format: 4, tracks: [] } as unknown as Timeline);
     const project = await loadProject(await loadWorkspace(root, trusted), "p");
     expect(hasErrors(project.diagnostics)).toBe(true);
     await expect(
@@ -372,7 +372,7 @@ describe("saving", () => {
           "utf8",
         ),
       ).format,
-    ).toBe(3);
+    ).toBe(4);
   });
 });
 
@@ -457,6 +457,47 @@ describe("assets", () => {
     ).filter((d) => d.severity === "warning");
     expect(found.map((d) => [d.path, d.message.slice(0, 26)])).toEqual([
       ["tracks[0].clips[0].params", '"assets/gone.svg" does not'],
+    ]);
+  });
+});
+
+describe("cues", () => {
+  it("are checked against the module of every clip that follows them", async () => {
+    await createProject(root, "p");
+    await setTimeline("p", {
+      format: 3,
+      markers: [
+        { id: "a", at: 1, cue: { radius: 4 } },
+        { id: "b", at: 2, cue: { radius: "big" } },
+        { id: "c", at: 3, cue: { nobody: 1 } },
+      ],
+      tracks: [
+        {
+          id: "t",
+          clips: [
+            {
+              id: "box",
+              module: "rect",
+              start: 0,
+              duration: 4,
+              params: { radius: { follow: "cues", initial: 0 } },
+            },
+          ],
+        },
+      ],
+    });
+    const found = checkProject(
+      await loadProject(await loadWorkspace(root, trusted), "p"),
+    ).filter((d) => d.severity !== "info");
+    expect(
+      found.map((d) => [d.severity, d.path, d.message.slice(0, 40)]),
+    ).toEqual([
+      [
+        "error",
+        "tracks[0].clips[0].params.radius",
+        'Marker "b" cues radius = "big", which "r',
+      ],
+      ["warning", "markers[2].cue", 'Marker "c" cues nobody, but no clip foll'],
     ]);
   });
 });

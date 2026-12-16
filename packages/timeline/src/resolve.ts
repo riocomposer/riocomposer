@@ -1,13 +1,18 @@
 import type { Diagnostic } from "./diagnostics";
-import type { Clip, Time, Timeline } from "./schema";
+import type { Clip, Cue, Time, Timeline } from "./schema";
 
 export type ClipSpan = { start: number; end: number };
+
+/** A marker with a cue, placed in time. */
+export type PlacedCue = { id: string; time: number; cue: Cue };
 
 export type ResolvedTimeline = {
   /** Every clip by id; undefined when its start cannot be resolved (it is then not drawn). */
   clips: Map<string, ClipSpan | undefined>;
   /** Every marker with a time: the timeline's own and the script's. */
   markers: Record<string, number>;
+  /** Every marker that carries a cue and has a time, in time order. */
+  cues: PlacedCue[];
   diagnostics: Diagnostic[];
   /** Resolves any Time against this timeline; undefined (never 0) when it cannot. */
   time(time: Time): number | undefined;
@@ -24,6 +29,7 @@ export const resolveTimeline = (
   timeline: Timeline,
   externalMarkers: Record<string, number> = {},
   file?: string,
+  externalCues: Record<string, Cue> = {},
 ): ResolvedTimeline => {
   const diagnostics: Diagnostic[] = [];
   const report = (path: string | undefined, message: string) =>
@@ -147,7 +153,17 @@ export const resolveTimeline = (
     return (edge === "end" ? span.end : span.start) + offset;
   };
 
-  return { clips, markers, diagnostics, time };
+  const cues: PlacedCue[] = [];
+  const cueOf = new Map<string, Cue>(Object.entries(externalCues));
+  for (const marker of timeline.markers ?? [])
+    if (marker.cue) cueOf.set(marker.id, marker.cue);
+  for (const [id, cue] of cueOf) {
+    const at = markers[id];
+    if (at !== undefined) cues.push({ id, time: at, cue });
+  }
+  cues.sort((a, b) => a.time - b.time || a.id.localeCompare(b.id));
+
+  return { clips, markers, cues, diagnostics, time };
 };
 
 /** When the timeline ends: the end of its last placed clip. */
