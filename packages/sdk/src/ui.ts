@@ -9,14 +9,13 @@ import type { AgentChatsApi, AgentClient } from "./common/agent";
 import type { Disposable } from "./common/disposable";
 import type { ExtensionInfo } from "./common/extension";
 import type { FileSystem } from "./common/fs";
-import type { Layout, OpenWidgetOptions } from "./common/layout";
+import type { Layout, OpenWidgetOptions, PartId } from "./common/layout";
 import type { RiocomposerPaths } from "./common/paths";
 import type { PromptDefinition, PromptInfo } from "./common/prompt";
-import type { ViewLayoutTemplate, ViewPosition } from "./common/view";
 
 export type WidgetProps<TState = unknown> = {
-  /** Id of the block this instance lives in. */
-  blockId: string;
+  /** Id of the tab this instance lives in. */
+  tabId: string;
   /** Persisted per-instance state (undefined until first set, unless defaultState is given). */
   state: TState;
   /** Persists state into the layout; survives reloads and restarts. */
@@ -34,6 +33,12 @@ export type WidgetDefinition<TState = any> = {
   description?: string;
   icon?: IconComponent;
   defaultState?: TState;
+  /** The part it is placed in the first time it is registered, like a VS Code view's container. Without one it is only shown when opened. */
+  defaultPart?: PartId;
+  /** Order among the tabs of its default part; lower comes first. Default 100. */
+  order?: number;
+  /** Buttons in the part's header while this widget's tab is active. */
+  actions?: WidgetAction[];
   component: ComponentType<WidgetProps<TState>>;
 };
 
@@ -177,72 +182,25 @@ export type ApprovalsApi = {
 export type LayoutApi = {
   get(): Layout;
   onDidChange(listener: (layout: Layout) => void): Disposable;
-  focusBlock(blockId: string): void;
-  setBlockState(blockId: string, state: unknown): void;
-  /** Adds a block showing the widget to a view (the active one by default); returns its id. */
+  focusTab(tabId: string): void;
+  setTabState(tabId: string, state: unknown): void;
+  /** Shows the widget in a tab (revealing an existing one unless `newTab`); returns the tab's id. */
   openWidget(widgetId: string, options?: OpenWidgetOptions): string | undefined;
-  closeBlock(blockId: string): void;
+  closeTab(tabId: string): void;
+  /** Shows or hides a part; the center cannot be hidden. */
+  setPartVisible(part: PartId, visible: boolean): void;
 };
 
 /**
- * One button in the title bar while a view is showing. It runs a command, so
- * whatever it does is also available to the palette and to the agent.
+ * A button in a part's header while a widget's tab is active, like VS Code's
+ * view actions. It runs a command, so the palette and the agent can do the same.
  */
-export type ViewToolbarItem = {
-  /** The command the button runs. Disabled if no such command exists. */
+export type WidgetAction = {
   command: string;
-  /** Arguments passed to the command. */
   args?: unknown;
   title: string;
   /** A component, or a lucide icon name such as "refresh-cw". */
   icon: IconComponent | string;
-};
-
-/**
- * A view: one entry in the left bar, holding a dock of widgets. `layout` is
- * where the view starts; from then on the arrangement is the user's: widgets
- * can be added, closed, dragged, resized and maximized.
- */
-export type ViewDefinition = {
-  /** Globally unique, namespaced by extension, e.g. "jira.board". */
-  id: string;
-  title: string;
-  /** A component, or a lucide icon name such as "server". */
-  icon?: IconComponent | string;
-  description?: string;
-  /** "bottom" pins the view to the bottom of the left bar, like Settings. Default: "top". */
-  position?: ViewPosition;
-  /** Default ordering within its group; lower comes first. Default: 100. */
-  order?: number;
-  /** Draws a line below this view in the left bar. */
-  separatorAfter?: boolean;
-  layout: ViewLayoutTemplate;
-  /** Buttons shown in the title bar while this view is active; each runs a command. */
-  toolbar?: ViewToolbarItem[];
-};
-
-/** A view as the left bar shows it: its definition with the user's `settings.json` applied. */
-export type ViewInfo = {
-  id: string;
-  title: string;
-  icon?: IconComponent;
-  description?: string;
-  position: ViewPosition;
-  separatorAfter?: boolean;
-  layout: ViewLayoutTemplate;
-  toolbar: ViewToolbarItem[];
-  hidden: boolean;
-  extensionId?: string;
-};
-
-export type ViewsApi = {
-  /** Adds a view (or replaces one with the same id). `settings.json` can still rename, hide or reorder it. */
-  register(view: ViewDefinition): Disposable;
-  /** Every view, hidden ones included, in left-bar order. */
-  getAll(): ViewInfo[];
-  active(): ViewInfo | undefined;
-  show(id: string): void;
-  onDidChange(listener: () => void): Disposable;
 };
 
 /** Data for a prompt's `{{variables}}`, possibly computed when the prompt is used. */
@@ -301,10 +259,10 @@ export type AgentPromptsApi = {
    */
   attach(prompt: AgentPrompt, question: string): void;
   /**
-   * What every chat is always about while `viewId` is showing, set from
+   * What every chat is always about while the widget `widgetId` is showing, set from
    * code and not removable by the user. Dispose to unpin.
    */
-  pinToView(viewId: string, prompt: AgentPrompt): Disposable;
+  pinToWidget(widgetId: string, prompt: AgentPrompt): Disposable;
   chat(chatId: string): AgentChatPromptsApi;
 };
 
@@ -346,7 +304,6 @@ export type UiContext = {
   statusBar: StatusBarApi;
   /** Floating boxes above every view, e.g. the tray of Claude's running work. */
   overlays: OverlaysApi;
-  views: ViewsApi;
   commands: {
     register<TArgs, TResult>(
       command: CommandDefinition<TArgs, TResult>,
@@ -403,5 +360,3 @@ export const defineUiExtension = (extension: UiExtension): UiExtension =>
 export const defineWidget = <TState>(
   widget: WidgetDefinition<TState>,
 ): WidgetDefinition<TState> => widget;
-
-export const defineView = (view: ViewDefinition): ViewDefinition => view;

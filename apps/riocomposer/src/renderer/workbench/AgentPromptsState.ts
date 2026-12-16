@@ -5,7 +5,7 @@ import type { PromptRef, ResolvedPrompt } from "../../common/agentPrompts";
 export type PromptChip = {
   id: string;
   label: string;
-  /** False for what code pinned to the view; the user cannot remove it. */
+  /** False for what code pinned to a widget on screen; the user cannot remove it. */
   removable: boolean;
   placement: "message" | "system";
 };
@@ -15,8 +15,8 @@ const signature = (prompts: ResolvedPrompt[]) =>
 
 /**
  * What each chat of the agent panel is about. The left side decides it, in
- * code: a view can have a pinned prompt (the whole knowledge base), shown in
- * every chat while that view is active, and a "chat about it" button opens a
+ * code: a widget can have a pinned prompt (the whole knowledge base), shown in
+ * every chat while that widget is on screen, and a "chat about it" button opens a
  * chat with one thing attached that the person can remove.
  */
 export class AgentPromptsState {
@@ -28,7 +28,8 @@ export class AgentPromptsState {
   readonly onDidChange = this.changed.event;
 
   constructor(
-    private readonly activeViewId: () => string,
+    /** The widgets on screen; prompts pinned to any of them are in play. */
+    private readonly visibleWidgets: () => string[],
     private readonly catalog: {
       /** Whether a catalogued prompt goes in the system prompt; anything else is put in front of a message. */
       isSystem: (promptId: string) => boolean;
@@ -42,18 +43,17 @@ export class AgentPromptsState {
 
   private readonly shown = new Map<string, AgentPrompt>();
 
-  /** Every prompt in play on the active view, in the order a person reads them: the agent's own, then the view's, then the chosen one. */
+  /** Every prompt in play for a chat, in the order a person reads them: the agent's own, then the ones pinned to widgets on screen, then the chosen one. */
   private active(
     chatId: string,
   ): { prompt: AgentPrompt; removable: boolean }[] {
-    const view = this.activeViewId();
     const chosen = this.chosen.get(chatId);
     return [
       ...[...this.shown.values()].map((prompt) => ({
         prompt,
         removable: false,
       })),
-      ...[...(this.pinned.get(view)?.values() ?? [])].map((prompt) => ({
+      ...this.pinnedNow().map((prompt) => ({
         prompt,
         removable: false,
       })),
@@ -112,10 +112,10 @@ export class AgentPromptsState {
     this.bump();
   }
 
-  pin(viewId: string, prompt: AgentPrompt): { dispose(): void } {
-    const forView = this.pinned.get(viewId) ?? new Map();
+  pin(widgetId: string, prompt: AgentPrompt): { dispose(): void } {
+    const forView = this.pinned.get(widgetId) ?? new Map();
     forView.set(prompt.id, prompt);
-    this.pinned.set(viewId, forView);
+    this.pinned.set(widgetId, forView);
     this.bump();
     return {
       dispose: () => {
@@ -126,8 +126,17 @@ export class AgentPromptsState {
     };
   }
 
-  /** Called when the view changes, so chips re-render. */
-  viewChanged(): void {
+  /** The prompts pinned to the widgets on screen, each once. */
+  private pinnedNow(): AgentPrompt[] {
+    const byId = new Map<string, AgentPrompt>();
+    for (const widget of this.visibleWidgets())
+      for (const prompt of this.pinned.get(widget)?.values() ?? [])
+        byId.set(prompt.id, prompt);
+    return [...byId.values()];
+  }
+
+  /** Called when what is on screen changes, so chips re-render. */
+  screenChanged(): void {
     this.bump();
   }
 
@@ -142,9 +151,8 @@ export class AgentPromptsState {
     system: PromptRef[];
     commit: () => void;
   }> {
-    const view = this.activeViewId();
     const all = [
-      ...(this.pinned.get(view)?.values() ?? []),
+      ...this.pinnedNow(),
       ...(this.chosen.has(chatId)
         ? [this.chosen.get(chatId) as AgentPrompt]
         : []),

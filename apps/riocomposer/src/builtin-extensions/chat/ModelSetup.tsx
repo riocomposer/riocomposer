@@ -17,7 +17,9 @@ export const ModelSetup = ({ ctx, error }: ModelSetupProps) => (
         </p>
       </div>
       {error && <Callout variant="danger">{error}</Callout>}
-      <Button onClick={() => ctx.views.show("riocomposer.settings")}>
+      <Button
+        onClick={() => void ctx.commands.execute("workbench.openSettings")}
+      >
         Open Settings
       </Button>
     </div>

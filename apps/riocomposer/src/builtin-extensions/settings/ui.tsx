@@ -21,13 +21,5 @@ export default defineUiExtension({
       icon: Settings,
       component: SettingsWidget,
     });
-    ctx.views.register({
-      id: "riocomposer.settings",
-      title: "Settings",
-      description: "Edit ~/.riocomposer/settings.json",
-      icon: Settings,
-      position: "bottom",
-      layout: { widget: "riocomposer.settings" },
-    });
   },
 });

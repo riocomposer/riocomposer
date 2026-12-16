@@ -1,56 +1,23 @@
-import type { ViewToolbarItem } from "@riocomposer/sdk";
-import { Button, type IconComponent, showToast } from "@riocomposer/ui";
-import { PanelRight, Plus } from "lucide-react";
-import { useState } from "react";
-import { iconByName } from "../viewIcons";
-import {
-  useAgentPanel,
-  useLayout,
-  useViews,
-  useWorkbench,
-} from "../WorkbenchContext";
+import type { PartId } from "@riocomposer/sdk";
+import { Button, cn, showToast } from "@riocomposer/ui";
+import { PanelBottom, PanelLeft, PanelRight, Plus } from "lucide-react";
+import { isPartShown } from "../layout/layoutModel";
+import { useLayout, useWorkbench } from "../WorkbenchContext";
 
 const dragRegion = { WebkitAppRegion: "drag" } as React.CSSProperties;
 const noDrag = { WebkitAppRegion: "no-drag" } as React.CSSProperties;
 
-const errorText = (error: unknown) =>
-  error instanceof Error ? error.message : String(error);
+const TOGGLES: { part: PartId; title: string; icon: typeof PanelLeft }[] = [
+  { part: "left", title: "Side bar (⌘B)", icon: PanelLeft },
+  { part: "bottom", title: "Bottom panel (⌥⌘J)", icon: PanelBottom },
+  { part: "right", title: "Agent and right side bar (⌘J)", icon: PanelRight },
+];
 
-type ToolbarButtonProps = { item: ViewToolbarItem };
-
-const ToolbarButton = ({ item }: ToolbarButtonProps) => {
-  const { workbench } = useWorkbench();
-  const [running, setRunning] = useState(false);
-  const Icon: IconComponent | undefined =
-    typeof item.icon === "string" ? iconByName(item.icon) : item.icon;
-  return (
-    <Button
-      title={item.title}
-      isLoading={running}
-      disabled={!workbench.commands.has(item.command)}
-      onClick={() => {
-        setRunning(true);
-        workbench.commands
-          .execute(item.command, item.args)
-          .catch((error) => showToast(errorText(error), "error"))
-          .finally(() => setRunning(false));
-      }}
-    >
-      {Icon && <Icon />} {item.title}
-    </Button>
-  );
-};
-
-/** The window's title bar: the active view's name, its own tools, and the agent panel toggle. */
+/** The window's title bar: the app's name, adding a widget, and showing or hiding the side parts, like VS Code's layout controls. */
 export const TopBar = () => {
   const { workbench } = useWorkbench();
   const layout = useLayout();
-  const views = useViews();
-  const view = views.find((v) => v.id === layout.activeViewId);
-  const panel = useAgentPanel();
   const isMac = workbench.appInfo.platform === "darwin";
-  const Icon = view?.icon;
-
   return (
     // A fixed pixel height: it has to line up with macOS's traffic lights (main/index.ts).
     <header
@@ -58,38 +25,35 @@ export const TopBar = () => {
       style={dragRegion}
     >
       {isMac && <div className="w-[72px] shrink-0" />}
-      <div className="flex min-w-0 items-center gap-1.5 text-sm">
-        {Icon && <Icon size={14} className="shrink-0 text-muted-foreground" />}
-        <span className="truncate" title={view?.description}>
-          {view?.title}
-        </span>
-      </div>
-      <div className="ml-auto flex items-center gap-2" style={noDrag}>
-        {view?.toolbar.map((item) => (
-          <ToolbarButton key={`${item.command}:${item.title}`} item={item} />
-        ))}
-        {view && (
+      <span className="truncate text-muted-foreground text-sm">Rio</span>
+      <div className="ml-auto flex items-center gap-1" style={noDrag}>
+        <Button
+          size="icon"
+          title="Add a widget (⌘T)"
+          onClick={() =>
+            workbench.commands
+              .execute("layout.addWidget")
+              .catch((error) =>
+                showToast(
+                  error instanceof Error ? error.message : String(error),
+                  "error",
+                ),
+              )
+          }
+        >
+          <Plus />
+        </Button>
+        {TOGGLES.map(({ part, title, icon: Icon }) => (
           <Button
+            key={part}
             size="icon"
-            title="Add a widget to this view"
-            onClick={() =>
-              workbench.commands
-                .execute("layout.addWidget")
-                .catch((error) => showToast(errorText(error), "error"))
-            }
+            title={title}
+            className={cn(isPartShown(layout, part) && "bg-muted")}
+            onClick={() => workbench.layout.togglePart(part)}
           >
-            <Plus />
+            <Icon />
           </Button>
-        )}
-        {view && (
-          <Button
-            className={panel.open ? "bg-muted" : undefined}
-            title="Show or hide the agent panel (⌘J)"
-            onClick={() => workbench.agentPanel.toggle()}
-          >
-            <PanelRight /> Agent
-          </Button>
-        )}
+        ))}
       </div>
     </header>
   );

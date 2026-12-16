@@ -1,6 +1,6 @@
 /**
  * The JSON Schema of `~/.riocomposer/settings.json`. Built from what is installed
- * right now, so themes, commands, views and models
+ * right now, so themes, commands, widgets and models
  * autocomplete and validate in the editor.
  */
 
@@ -39,13 +39,6 @@ const knownIds = (items: Named[], description: string): Schema =>
         anyOf: [oneOfIds(items, description), { type: "string" }],
       };
 
-const POSITIONS = {
-  type: "string",
-  enum: ["top", "bottom"],
-  description:
-    'Where the view sits in the left bar. "bottom" pins it next to Settings.',
-};
-
 const ICON = {
   type: "string",
   description:
@@ -53,7 +46,7 @@ const ICON = {
 };
 
 export const buildSettingsSchema = (input: SettingsSchemaInput): Schema => {
-  const viewId = knownIds(input.views, "A view id.");
+  const viewId = knownIds(input.views, "A widget id.");
 
   const modelsByProvider = new Map<string, typeof input.models>();
   for (const model of input.models) {
@@ -115,7 +108,7 @@ export const buildSettingsSchema = (input: SettingsSchemaInput): Schema => {
             when: {
               type: "string",
               description:
-                'Only when this holds, e.g. "focusedWidget == riocomposer.chat" or "activeView == riocomposer.home".',
+                'Only when this holds, e.g. "focusedWidget == riocomposer.chat" or "focusedWidget == rio.viewport".',
             },
           },
         },
@@ -123,26 +116,26 @@ export const buildSettingsSchema = (input: SettingsSchemaInput): Schema => {
       views: {
         type: "object",
         description:
-          "The left bar: rename, hide or reorder views, and give a view its own instructions for the agent.",
+          "Views are widgets, by id: order the left bar, keep a widget from being placed on its own, rename or re-icon it, and give it its own instructions for the agent.",
         additionalProperties: false,
         properties: {
           order: {
             type: "array",
             description:
-              "View ids in the order they appear; unlisted views follow in their default order.",
+              "Widget ids in the order the left bar shows them; others follow.",
             uniqueItems: true,
             items: viewId,
           },
           hidden: {
             type: "array",
-            description: "Views hidden from the left bar.",
+            description:
+              "Widgets never placed in their part on their own; they can still be opened by hand.",
             uniqueItems: true,
             items: viewId,
           },
           overrides: {
             type: "object",
-            description:
-              "Changes to how a view is presented, by id. Its widgets are arranged in the view itself.",
+            description: "Changes to how a widget is presented, by id.",
             propertyNames: viewId,
             additionalProperties: {
               type: "object",
@@ -151,11 +144,10 @@ export const buildSettingsSchema = (input: SettingsSchemaInput): Schema => {
                 title: { type: "string" },
                 icon: ICON,
                 description: { type: "string" },
-                position: POSITIONS,
                 agentPrompt: {
                   type: "string",
                   description:
-                    "Instructions added to the agent's system prompt while this view is showing. Shown as a prompt tag in the agent panel.",
+                    "Instructions added to the agent's system prompt while this widget is on screen. Shown as a prompt tag in the chat.",
                 },
               },
             },

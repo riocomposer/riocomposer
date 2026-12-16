@@ -16,20 +16,28 @@ import {
 import type { HostConnection, Settings } from "../../common/host-contract";
 import { createAgentClient, createFileSystemClient } from "../host/clients";
 import { AgentChatsState } from "./AgentChatsState";
-import { AgentPanelState } from "./AgentPanelState";
 import { AgentPromptsState } from "./AgentPromptsState";
 import { ApprovalService } from "./ApprovalService";
 import { DialogService } from "./DialogService";
 import { LayoutService } from "./layout/LayoutService";
-import { emptyLayout, isValidLayout } from "./layout/layoutModel";
+import {
+  addTab,
+  createTab,
+  emptyLayout,
+  isValidLayout,
+  removeTab,
+  visibleWidgets,
+} from "./layout/layoutModel";
 import { OverlayRegistry } from "./OverlayRegistry";
 import { StatusBarRegistry } from "./StatusBarRegistry";
-import { ViewRegistry } from "./ViewRegistry";
-import { iconByName } from "./viewIcons";
 import { WidgetRegistry } from "./WidgetRegistry";
 
-/** The view shown on first start. */
-export const DEFAULT_VIEW_ID = "riocomposer.home";
+/** The widget every agent chat tab shows. */
+export const CHAT_WIDGET_ID = "riocomposer.chat";
+
+type ChatTabState = { chatId: string };
+export const chatIdOf = (state: unknown): string | undefined =>
+  (state as ChatTabState | undefined)?.chatId;
 
 /** Every renderer-side service, created once at startup. */
 export class Workbench {
@@ -40,9 +48,7 @@ export class Workbench {
   readonly widgets = new WidgetRegistry();
   readonly statusBar = new StatusBarRegistry();
   readonly overlays = new OverlayRegistry();
-  readonly agentPanel = new AgentPanelState();
   readonly agentChats: AgentChatsState;
-  readonly views = new ViewRegistry(iconByName);
   readonly dialogs = new DialogService();
   readonly approvals = new ApprovalService();
   readonly layout: LayoutService;
@@ -74,24 +80,36 @@ export class Workbench {
         ),
     });
     this.themes = new ThemeRegistry({ defaultThemeId: settings.theme });
-    this.views.setSettings(settings.views);
     this.layout = new LayoutService(layout, {
       save: (value) => void connection.invoke("layout.save", value),
-      templateOf: (viewId) => this.views.get(viewId)?.layout,
+      defaultPartOf: (widgetId) => this.widgets.get(widgetId)?.defaultPart,
+      beforeClose: (tab) => {
+        if (tab.widgetId !== CHAT_WIDGET_ID) return true;
+        const chatId = chatIdOf(tab.state);
+        if (!chatId || this.agentChats.list().length <= 1) return false;
+        this.agentChats.close(chatId);
+        return true;
+      },
     });
-    this.agentPrompts = new AgentPromptsState(() => this.layout.activeViewId, {
-      isSystem: (id) =>
-        this.catalog.find((p) => p.id === id)?.placement === "system",
-      render: (id, values) => connection.invoke("prompts.render", id, values),
-    });
+    this.agentPrompts = new AgentPromptsState(
+      () => visibleWidgets(this.layout.get()),
+      {
+        isSystem: (id) =>
+          this.catalog.find((p) => p.id === id)?.placement === "system",
+        render: (id, values) => connection.invoke("prompts.render", id, values),
+      },
+    );
     connection.on("prompts.changed", () => {
       void connection.invoke("prompts.list").then((list) => {
         this.catalog = list;
-        this.agentPrompts.viewChanged();
+        this.agentPrompts.screenChanged();
         this.catalogChanged.fire();
       });
     });
-    this.layout.onDidChange(() => this.agentPrompts.viewChanged());
+    this.layout.onDidChange(() => {
+      this.agentPrompts.screenChanged();
+      this.followChatTab();
+    });
     this.agentPrompts.show({
       id: "riocomposer",
       label: "Riocomposer",
@@ -109,17 +127,21 @@ export class Workbench {
         this.agentPrompts.forget(chatId);
       },
     });
+    this.syncChatTabs();
+    this.agentChats.onDidChange(() => this.syncChatTabs());
+    this.widgets.onDidChange(() => this.placeWidgets());
     connection.on("agent.event", ({ chatId, event }) => {
       if (event.type === "state")
         this.agentChats.setRunning(chatId, event.state.status === "running");
     });
 
     connection.on("settings.changed", (value) => {
-      if (value.views !== this.settings.views) {
-        this.views.setSettings(value.views);
-        this.syncViewPrompts(value.views);
-      }
+      const viewsChanged = value.views !== this.settings.views;
       this.settings = value;
+      if (viewsChanged) {
+        this.syncViewPrompts(value.views);
+        this.placeWidgets();
+      }
       if (
         value.theme !== this.themes.active.id &&
         this.themes.get(value.theme)
@@ -132,9 +154,101 @@ export class Workbench {
     });
   }
 
+  /** Puts newly registered widgets in their default parts, once. */
+  placeWidgets(): void {
+    this.layout.placeDefaults(
+      this.widgets.getAll(),
+      new Set(this.settings.views?.hidden ?? []),
+    );
+  }
+
+  /** Back to the default arrangement. */
+  resetLayout(): void {
+    this.layout.reset(
+      this.widgets.getAll(),
+      new Set(this.settings.views?.hidden ?? []),
+    );
+    this.syncChatTabs();
+  }
+
+  private shownChat: string | undefined;
+
+  /**
+   * Every conversation has a tab, and only they do. A new or newly activated
+   * conversation's tab is shown; it opens in the part holding the other chats.
+   */
+  private syncChatTabs(): void {
+    const chats = this.agentChats.list();
+    const ids = new Set(chats.map((c) => c.id));
+    let layout = this.layout.get();
+    const tabs = Object.values(layout.parts)
+      .flatMap((p) => p.tabs)
+      .filter((t) => t.widgetId === CHAT_WIDGET_ID);
+    for (const tab of tabs) {
+      const chatId = chatIdOf(tab.state);
+      if (!chatId || !ids.has(chatId)) layout = removeTab(layout, tab.id);
+    }
+    const home =
+      (Object.keys(layout.parts) as (keyof typeof layout.parts)[]).find(
+        (part) =>
+          layout.parts[part].tabs.some((t) => t.widgetId === CHAT_WIDGET_ID),
+      ) ?? "right";
+    for (const chat of chats) {
+      if (tabs.some((t) => chatIdOf(t.state) === chat.id)) continue;
+      layout = addTab(
+        layout,
+        home,
+        createTab(CHAT_WIDGET_ID, { chatId: chat.id }),
+        {
+          activate:
+            this.shownChat !== undefined &&
+            chat.id === this.agentChats.activeId(),
+        },
+      );
+    }
+    this.layout.apply(layout);
+    const active = this.agentChats.activeId();
+    if (this.shownChat !== undefined && this.shownChat !== active) {
+      const tab = this.chatTab(active);
+      if (tab) this.layout.focusTab(tab);
+    }
+    this.shownChat = active;
+  }
+
+  /** Shows a conversation's tab and focuses it, so its input takes the keyboard. */
+  focusChat(chatId = this.agentChats.activeId()): void {
+    const tab = this.chatTab(chatId);
+    if (tab) this.layout.focusTab(tab);
+  }
+
+  /** The tab of a conversation. */
+  chatTab(chatId: string): string | undefined {
+    return Object.values(this.layout.get().parts)
+      .flatMap((p) => p.tabs)
+      .find(
+        (t) => t.widgetId === CHAT_WIDGET_ID && chatIdOf(t.state) === chatId,
+      )?.id;
+  }
+
+  /** Focusing a chat tab makes its conversation the active one. */
+  private followChatTab(): void {
+    const focused = this.layout.focusedTabId;
+    const tab = focused
+      ? Object.values(this.layout.get().parts)
+          .flatMap((p) => p.tabs)
+          .find((t) => t.id === focused)
+      : undefined;
+    const chatId =
+      tab?.widgetId === CHAT_WIDGET_ID ? chatIdOf(tab.state) : undefined;
+    if (chatId && chatId !== this.agentChats.activeId()) {
+      this.shownChat = chatId;
+      this.agentChats.activate(chatId);
+    }
+  }
+
   private viewPrompts: { dispose(): void }[] = [];
 
-  /** Each view's `agentPrompt` in settings.json becomes a system prompt pinned to that view. */
+  /** Each widget's `agentPrompt` in settings.json becomes a system prompt pinned to that widget. */
   private syncViewPrompts(views: Settings["views"]): void {
     for (const pin of this.viewPrompts) pin.dispose();
     this.viewPrompts = Object.entries(views?.overrides ?? {}).flatMap(
@@ -162,7 +276,7 @@ export class Workbench {
       connection,
       appInfo,
       settings,
-      isValidLayout(stored) ? stored : emptyLayout(DEFAULT_VIEW_ID),
+      isValidLayout(stored) ? stored : emptyLayout(),
       prompts,
     );
   }

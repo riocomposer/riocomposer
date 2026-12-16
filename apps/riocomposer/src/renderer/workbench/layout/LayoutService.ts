@@ -1,36 +1,36 @@
-import type {
-  Layout,
-  OpenWidgetOptions,
-  ViewLayoutTemplate,
-  ViewState,
-} from "@riocomposer/sdk";
+import type { Layout, OpenWidgetOptions, PartId, Tab } from "@riocomposer/sdk";
+import { PART_IDS } from "@riocomposer/sdk";
 import { Emitter } from "@riocomposer/ui";
 import {
-  allBlocks,
-  createBlock,
-  createViewState,
-  type DropTarget,
-  findBlockInLayout,
-  insertBlock,
-  isUntouched,
-  moveBlock,
-  removeBlock,
-  setSplitSizes,
-  templateKey,
-  updateBlock,
+  activateTab,
+  addTab,
+  createTab,
+  emptyLayout,
+  findTab,
+  findWidget,
+  isPartShown,
+  moveTab,
+  type PlaceableWidget,
+  placeDefaults,
+  removeTab,
+  setPartSize,
+  setPartVisible,
+  toggleMaximize,
+  updateTab,
 } from "./layoutModel";
 
 export type LayoutServiceDeps = {
   save: (layout: Layout) => void;
-  /** The arrangement a view starts with. */
-  templateOf: (viewId: string) => ViewLayoutTemplate | undefined;
+  /** The part a widget opens in when none is given. */
+  defaultPartOf: (widgetId: string) => PartId | undefined;
+  /** Asked before a tab closes; false keeps it (e.g. the last agent chat). */
+  beforeClose?: (tab: Tab) => boolean;
 };
 
 /**
- * The live state of every view, plus which view is showing. A view starts
- * from its template the first time it is shown; after that the arrangement
- * belongs to the user, who can add, close, move, resize and maximize blocks.
- * Persisted (debounced) on every change.
+ * The live workbench layout: four parts of tabs. The arrangement belongs to
+ * the user; widgets with a default part are placed there once. Persisted
+ * (debounced) on every change.
  */
 export class LayoutService {
   private readonly changed = new Emitter<Layout>();
@@ -46,17 +46,8 @@ export class LayoutService {
     return this.layout;
   }
 
-  get activeViewId(): string {
-    return this.layout.activeViewId;
-  }
-
-  /** The active view's state; undefined until the view has been instantiated. */
-  get activeView(): ViewState | undefined {
-    return this.layout.views[this.layout.activeViewId];
-  }
-
-  get focusedBlockId(): string | undefined {
-    return this.activeView?.focusedBlockId;
+  get focusedTabId(): string | undefined {
+    return this.layout.focusedTabId;
   }
 
   /** Replaces the layout without persisting (e.g. layout.json edited on disk). */
@@ -65,179 +56,107 @@ export class LayoutService {
     this.changed.fire(layout);
   }
 
-  /**
-   * Gives a view its starting state from its template the first time. Later
-   * the user's arrangement is kept, unless the template has changed since and
-   * the user never rearranged it: then the new template replaces it.
-   */
-  ensureView(viewId: string): ViewState {
-    const existing = this.layout.views[viewId];
-    const template = this.deps.templateOf(viewId);
-    if (existing) {
-      const key = templateKey(template);
-      if (existing.template === key || !template) return existing;
-      let next: ViewState;
-      if (isUntouched(existing, template)) next = createViewState(template);
-      else if (existing.template === undefined)
-        next = { ...existing, template: key };
-      else return existing;
-      this.commit({
-        ...this.layout,
-        views: { ...this.layout.views, [viewId]: next },
-      });
-      return next;
-    }
-    const fresh = createViewState(template);
-    this.commit({
-      ...this.layout,
-      views: { ...this.layout.views, [viewId]: fresh },
-    });
-    return fresh;
-  }
-
-  /** Puts a view back to its template, discarding the user's arrangement. */
-  resetView(viewId = this.layout.activeViewId): void {
-    this.commit({
-      ...this.layout,
-      views: {
-        ...this.layout.views,
-        [viewId]: createViewState(this.deps.templateOf(viewId)),
-      },
-    });
-  }
-
-  showView(viewId: string): void {
-    this.ensureView(viewId);
-    if (this.layout.activeViewId === viewId) return;
-    this.commit({ ...this.layout, activeViewId: viewId });
-  }
-
-  /** Adds a block showing `widgetId` to a view and returns its id. */
-  openWidget(widgetId: string, options: OpenWidgetOptions = {}): string {
-    const viewId = options.viewId ?? this.layout.activeViewId;
-    const view = this.ensureView(viewId);
-    const block = createBlock(widgetId, options.state, options.title);
-    const root = insertBlock(
-      view.root,
-      options.relativeTo ?? view.focusedBlockId,
-      block,
-      options.placement,
-    );
-    this.updateView(viewId, (v) => ({
-      ...v,
-      root,
-      focusedBlockId: options.focus === false ? v.focusedBlockId : block.id,
-      maximizedBlockId: undefined,
-    }));
-    return block.id;
-  }
-
-  closeBlock(blockId = this.activeView?.focusedBlockId): void {
-    if (!blockId) return;
-    const found = findBlockInLayout(this.layout, blockId);
-    if (!found) return;
-    this.updateView(found.viewId, (v) => {
-      const blocks = allBlocks(v.root);
-      const index = blocks.findIndex((b) => b.id === blockId);
-      const root = removeBlock(v.root, blockId);
-      const remaining = allBlocks(root);
-      const focusedBlockId =
-        v.focusedBlockId === blockId
-          ? (remaining[Math.min(index, remaining.length - 1)]?.id ?? undefined)
-          : v.focusedBlockId;
-      return {
-        root,
-        focusedBlockId,
-        maximizedBlockId:
-          v.maximizedBlockId === blockId ? undefined : v.maximizedBlockId,
-      };
-    });
-  }
-
-  /** Moves a block within its view: beside or swapped with another block, or docked along an edge. */
-  moveBlock(blockId: string, target: DropTarget): void {
-    const found = findBlockInLayout(this.layout, blockId);
-    if (!found) return;
-    this.updateView(found.viewId, (v) => ({
-      ...v,
-      root: moveBlock(v.root, blockId, target),
-      focusedBlockId: blockId,
-      maximizedBlockId: undefined,
-    }));
-  }
-
-  /** Focuses a block, switching to its view if needed. */
-  focusBlock(blockId: string): void {
-    const found = findBlockInLayout(this.layout, blockId);
-    if (!found) return;
-    if (
-      found.view.focusedBlockId === blockId &&
-      this.layout.activeViewId === found.viewId
-    ) {
-      return;
-    }
-    this.layout = { ...this.layout, activeViewId: found.viewId };
-    this.updateView(found.viewId, (v) => ({ ...v, focusedBlockId: blockId }));
-  }
-
-  focusRelative(delta: number): void {
-    const view = this.activeView;
-    const blocks = allBlocks(view?.root ?? null);
-    if (blocks.length === 0) return;
-    const index = blocks.findIndex((b) => b.id === view?.focusedBlockId);
-    const next = blocks[(index + delta + blocks.length) % blocks.length];
-    if (next) this.focusBlock(next.id);
-  }
-
-  toggleMaximize(blockId = this.activeView?.focusedBlockId): void {
-    if (!blockId) return;
-    const found = findBlockInLayout(this.layout, blockId);
-    if (!found) return;
-    this.updateView(found.viewId, (v) => ({
-      ...v,
-      maximizedBlockId: v.maximizedBlockId === blockId ? undefined : blockId,
-    }));
-  }
-
-  setBlockState(blockId: string, state: unknown): void {
-    this.updateBlockInAnyView(blockId, { state });
-  }
-
-  setBlockTitle(blockId: string, title: string | undefined): void {
-    const found = findBlockInLayout(this.layout, blockId);
-    if (!found || found.block.title === title) return;
-    this.updateBlockInAnyView(blockId, { title });
-  }
-
-  setSizes(splitId: string, sizes: number[]): void {
-    this.updateView(this.layout.activeViewId, (v) => ({
-      ...v,
-      root: setSplitSizes(v.root, splitId, sizes),
-    }));
-  }
-
-  private updateBlockInAnyView(
-    blockId: string,
-    patch: Parameters<typeof updateBlock>[2],
+  /** Places newly registered widgets in their default parts. */
+  placeDefaults(
+    widgets: PlaceableWidget[],
+    hidden?: ReadonlySet<string>,
   ): void {
-    const found = findBlockInLayout(this.layout, blockId);
-    if (!found) return;
-    this.updateView(found.viewId, (v) => ({
-      ...v,
-      root: updateBlock(v.root, blockId, patch),
-    }));
+    const next = placeDefaults(this.layout, widgets, hidden);
+    if (next !== this.layout) this.commit(next);
   }
 
-  private updateView(viewId: string, fn: (view: ViewState) => ViewState): void {
-    const view = this.layout.views[viewId];
-    if (!view) return;
-    this.commit({
-      ...this.layout,
-      views: { ...this.layout.views, [viewId]: fn(view) },
-    });
+  /** Shows a widget, revealing its tab if it has one (unless `newTab`); returns the tab id. */
+  openWidget(widgetId: string, options: OpenWidgetOptions = {}): string {
+    const existing = options.newTab
+      ? undefined
+      : findWidget(this.layout, widgetId);
+    if (existing) {
+      if (options.part && options.part !== existing.part)
+        this.commit(moveTab(this.layout, existing.tab.id, options.part));
+      else if (options.focus !== false) this.focusTab(existing.tab.id);
+      return existing.tab.id;
+    }
+    const tab = createTab(widgetId, options.state, options.title);
+    const part = options.part ?? this.deps.defaultPartOf(widgetId) ?? "center";
+    this.commit(
+      addTab(this.layout, part, tab, { activate: options.focus !== false }),
+    );
+    return tab.id;
+  }
+
+  closeTab(tabId = this.layout.focusedTabId): void {
+    const found = tabId ? findTab(this.layout, tabId) : undefined;
+    if (!found || this.deps.beforeClose?.(found.tab) === false) return;
+    this.commit(removeTab(this.layout, found.tab.id));
+  }
+
+  /** Commits a layout computed elsewhere from the current one. */
+  apply(layout: Layout): void {
+    this.commit(layout);
+  }
+
+  moveTab(tabId: string, part: PartId, index?: number): void {
+    this.commit(moveTab(this.layout, tabId, part, index));
+  }
+
+  focusTab(tabId: string): void {
+    const next = activateTab(this.layout, tabId);
+    if (next !== this.layout) this.commit(next);
+  }
+
+  /** Marks a tab focused without changing anything else (a click inside it). */
+  noteFocus(tabId: string): void {
+    if (this.layout.focusedTabId !== tabId)
+      this.commit({ ...this.layout, focusedTabId: tabId });
+  }
+
+  /** Cycles focus through the active tabs of the parts on screen. */
+  focusRelative(delta: number): void {
+    const shown = PART_IDS.filter((p) => isPartShown(this.layout, p))
+      .map((p) => this.layout.parts[p].activeTabId)
+      .filter((id): id is string => Boolean(id));
+    if (shown.length === 0) return;
+    const index = shown.indexOf(this.layout.focusedTabId ?? "");
+    const next = shown[(index + delta + shown.length) % shown.length];
+    if (next) this.focusTab(next);
+  }
+
+  setPartVisible(part: PartId, visible: boolean): void {
+    this.commit(setPartVisible(this.layout, part, visible));
+  }
+
+  togglePart(part: PartId): void {
+    this.setPartVisible(part, !isPartShown(this.layout, part));
+  }
+
+  setPartSize(part: PartId, size: number): void {
+    this.commit(setPartSize(this.layout, part, size));
+  }
+
+  toggleMaximize(part?: PartId): void {
+    const target =
+      part ??
+      (this.layout.focusedTabId &&
+        findTab(this.layout, this.layout.focusedTabId)?.part);
+    if (target) this.commit(toggleMaximize(this.layout, target));
+  }
+
+  setTabState(tabId: string, state: unknown): void {
+    this.commit(updateTab(this.layout, tabId, { state }));
+  }
+
+  setTabTitle(tabId: string, title: string | undefined): void {
+    if (findTab(this.layout, tabId)?.tab.title === title) return;
+    this.commit(updateTab(this.layout, tabId, { title }));
+  }
+
+  /** Back to the default arrangement: every widget goes to its default part again. */
+  reset(widgets: PlaceableWidget[], hidden?: ReadonlySet<string>): void {
+    this.commit(placeDefaults(emptyLayout(), widgets, hidden));
   }
 
   private commit(layout: Layout): void {
+    if (layout === this.layout) return;
     this.layout = layout;
     this.changed.fire(layout);
     clearTimeout(this.saveTimer);

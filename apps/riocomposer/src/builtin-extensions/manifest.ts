@@ -3,12 +3,7 @@ export const BUILTIN_EXTENSIONS = [
   {
     id: "workbench",
     displayName: "Workbench",
-    description: "Dock, palette and core commands",
-  },
-  {
-    id: "home",
-    displayName: "Home",
-    description: "The view you start in, filled with widgets you choose",
+    description: "The parts and tabs, palette and core commands",
   },
   {
     id: "rio",
@@ -28,7 +23,7 @@ export const BUILTIN_EXTENSIONS = [
   {
     id: "settings",
     displayName: "Settings",
-    description: "Theme, keybindings, views and agent setup",
+    description: "Theme, keybindings, views and agent setup, in a tab",
   },
 ] as const;
 

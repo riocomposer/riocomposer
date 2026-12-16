@@ -1,4 +1,4 @@
-import type { Placement } from "@riocomposer/sdk";
+import { PART_IDS, type PartId } from "@riocomposer/sdk";
 import {
   commandMenuItems,
   type Disposable,
@@ -10,26 +10,27 @@ import {
   Maximize2,
   Move,
   Palette,
+  PanelBottom,
+  PanelLeft,
   PanelRight,
   Plus,
   RotateCcw,
+  Settings,
   Sparkles,
   SquarePlus,
   X,
 } from "lucide-react";
-import {
-  allBlocks,
-  type DockSide,
-  type DropTarget,
-} from "./layout/layoutModel";
+import { findTab, isPartShown } from "./layout/layoutModel";
 import { createQuickPickModal } from "./quickPick";
 import type { Workbench } from "./Workbench";
+import { CHAT_WIDGET_ID, chatIdOf } from "./Workbench";
+import { byUserOrder } from "./widgetLook";
 
 const DEFAULT_KEYBINDINGS: Keybinding[] = [
   { key: "meta+k", command: "workbench.commandPalette" },
   { key: "meta+shift+p", command: "workbench.commandPalette" },
   { key: "meta+shift+enter", command: "layout.toggleMaximize" },
-  { key: "meta+w", command: "layout.closeBlock" },
+  { key: "meta+w", command: "layout.closeTab" },
   { key: "meta+t", command: "layout.addWidget" },
   { key: "meta+]", command: "layout.focusNext" },
   { key: "meta+[", command: "layout.focusPrevious" },
@@ -42,6 +43,8 @@ const DEFAULT_KEYBINDINGS: Keybinding[] = [
   })),
   { key: "meta+l", command: "agent.focusChat" },
   { key: "meta+j", command: "workbench.toggleAgentPanel" },
+  { key: "meta+b", command: "layout.togglePart", args: { part: "left" } },
+  { key: "meta+alt+j", command: "layout.togglePart", args: { part: "bottom" } },
   { key: "meta+shift+j", command: "agent.newChat" },
   { key: "meta+,", command: "workbench.openSettings" },
 ];
@@ -54,14 +57,33 @@ export const registerWorkbenchCommands = (
   const quickPick = createQuickPickModal(workbench);
   const own = (id: string) => workbench.commandOwners.set(id, "workbench");
 
-  /** Shows the view `offset` places away from the active one among visible views, wrapping around. */
+  /** The left bar's entries, in the order it shows them. */
+  const leftTabs = () =>
+    byUserOrder(
+      layout.get().parts.left.tabs,
+      (t) => t.widgetId,
+      workbench.settings.views,
+    );
+
+  /** Shows the left bar entry `offset` places from the one showing, wrapping around. */
   const showRelativeView = (offset: number) => {
-    const visible = workbench.views.getVisible();
-    if (visible.length === 0) return;
-    const index = visible.findIndex((v) => v.id === layout.activeViewId);
-    const next = visible[(index + offset + visible.length) % visible.length];
-    if (next) layout.showView(next.id);
+    const tabs = leftTabs();
+    if (tabs.length === 0) return;
+    const index = tabs.findIndex(
+      (t) => t.id === layout.get().parts.left.activeTabId,
+    );
+    const next = tabs[(index + offset + tabs.length) % tabs.length];
+    if (next) layout.focusTab(next.id);
   };
+
+  const partArg = {
+    type: "string",
+    enum: [...PART_IDS],
+    description:
+      "left (the side bar the left bar's icons switch), center, bottom (the panel) or right (the agent's side bar).",
+  };
+  const titleOf = (widgetId: string) =>
+    workbench.widgets.get(widgetId)?.title ?? widgetId;
 
   const register: typeof commands.register = (command) => {
     own(command.id);
@@ -122,49 +144,54 @@ export const registerWorkbenchCommands = (
     }),
     register({
       id: "views.show",
-      title: "Show View…",
+      title: "Show View in Side Bar…",
       category: "View",
       description:
-        "Switches to a view. Ids come from workbench.getState (for example riocomposer.home, riocomposer.settings).",
+        "Shows one of the left bar's views in the side bar, as clicking its icon does. Give its widgetId or its position from 0; without either the user picks.",
       args: {
         type: "object",
         properties: {
-          viewId: { type: "string" },
+          widgetId: { type: "string" },
           index: {
             type: "number",
-            description: "Position among the visible views, from 0.",
+            description: "Position in the left bar, from 0.",
           },
         },
       },
       icon: LayoutPanelLeft,
-      execute: async (args?: { viewId?: string; index?: number }) => {
-        const visible = workbench.views.getVisible();
-        const id =
-          args?.viewId ??
-          (args?.index !== undefined ? visible[args.index]?.id : undefined) ??
+      execute: async (args?: { widgetId?: string; index?: number }) => {
+        const tabs = leftTabs();
+        const tabId =
+          (args?.widgetId
+            ? tabs.find((t) => t.widgetId === args.widgetId)?.id
+            : args?.index !== undefined
+              ? tabs[args.index]?.id
+              : undefined) ??
           (
             await dialogs.pick(
               "Show view…",
-              visible.map((v) => ({
-                id: v.id,
-                label: v.title,
-                subtitle: v.description ?? v.id,
-                icon: v.icon,
+              tabs.map((t) => ({
+                id: t.id,
+                label: titleOf(t.widgetId),
+                subtitle: t.widgetId,
+                icon: workbench.widgets.get(t.widgetId)?.icon,
               })),
             )
           )?.id;
-        if (id) layout.showView(id);
+        if (tabId) layout.focusTab(tabId);
+        else if (args?.widgetId)
+          layout.openWidget(args.widgetId, { part: "left" });
       },
     }),
     register({
       id: "views.next",
-      title: "Next View",
+      title: "Next View in Side Bar",
       category: "View",
       execute: () => showRelativeView(1),
     }),
     register({
       id: "views.previous",
-      title: "Previous View",
+      title: "Previous View in Side Bar",
       category: "View",
       execute: () => showRelativeView(-1),
     }),
@@ -172,7 +199,11 @@ export const registerWorkbenchCommands = (
       id: "workbench.openSettings",
       title: "Open Settings",
       category: "Preferences",
-      execute: () => layout.showView("riocomposer.settings"),
+      description: "Opens settings.json in a tab in the center.",
+      icon: Settings,
+      execute: () => {
+        layout.openWidget("riocomposer.settings", { part: "center" });
+      },
     }),
     register({
       id: "workbench.reload",
@@ -182,18 +213,52 @@ export const registerWorkbenchCommands = (
       execute: () => window.location.reload(),
     }),
     register({
-      id: "layout.toggleMaximize",
-      title: "Toggle Maximize Block",
+      id: "layout.togglePart",
+      title: "Toggle Part…",
       category: "Layout",
       description:
-        "Maximizes a block of the current view, or restores it. Defaults to the focused block.",
+        "Shows or hides a part of the window. The center is always shown.",
       args: {
         type: "object",
-        properties: { blockId: { type: "string" } },
+        properties: {
+          part: partArg,
+          visible: {
+            type: "boolean",
+            description: "Default: the opposite of now.",
+          },
+        },
+        required: ["part"],
       },
+      icon: PanelLeft,
+      execute: (args: { part: PartId; visible?: boolean }) =>
+        layout.setPartVisible(
+          args.part,
+          args.visible ?? !isPartShown(layout.get(), args.part),
+        ),
+    }),
+    register({
+      id: "layout.toggleSideBar",
+      title: "Toggle Side Bar",
+      category: "Layout",
+      icon: PanelLeft,
+      execute: () => layout.togglePart("left"),
+    }),
+    register({
+      id: "layout.togglePanel",
+      title: "Toggle Bottom Panel",
+      category: "Layout",
+      icon: PanelBottom,
+      execute: () => layout.togglePart("bottom"),
+    }),
+    register({
+      id: "layout.toggleMaximize",
+      title: "Toggle Maximize Part",
+      category: "Layout",
+      description:
+        "Makes a part fill the window, or restores it. Defaults to the part holding the focused tab.",
+      args: { type: "object", properties: { part: partArg } },
       icon: Maximize2,
-      execute: (args?: { blockId?: string }) =>
-        layout.toggleMaximize(args?.blockId),
+      execute: (args?: { part?: PartId }) => layout.toggleMaximize(args?.part),
     }),
     register({
       id: "layout.listWidgets",
@@ -201,12 +266,13 @@ export const registerWorkbenchCommands = (
       category: "Layout",
       hidden: true,
       description:
-        "Every widget that can be added to a view, with its id, title and description.",
+        "Every widget that can be opened, with its id, title, description and the part it starts in.",
       execute: () =>
         workbench.widgets.getAll().map((w) => ({
           id: w.id,
           title: w.title,
           description: w.description,
+          defaultPart: w.defaultPart,
         })),
     }),
     register({
@@ -214,141 +280,114 @@ export const registerWorkbenchCommands = (
       title: "Add Widget…",
       category: "Layout",
       description:
-        "Adds a block showing a widget to a view (the active one by default), beside the focused block. Widget ids come from layout.listWidgets. Without a widgetId the user picks one. Returns the new block's id.",
+        "Shows a widget in a tab: reveals its tab if it is open, else opens one in the given part (default: the widget's own part, else the center). Widget ids come from layout.listWidgets. Without a widgetId the user picks one. Returns the tab's id.",
       args: {
         type: "object",
         properties: {
           widgetId: { type: "string" },
-          viewId: { type: "string", description: "Default: the active view." },
-          placement: {
-            type: "string",
-            enum: ["right", "below", "left", "above", "replace"],
-            description: 'Relative to the focused block. Default: "right".',
-          },
-          relativeTo: {
-            type: "string",
-            description:
-              "A block id to place it beside instead of the focused one.",
-          },
+          part: partArg,
           title: { type: "string" },
+          newTab: {
+            type: "boolean",
+            description: "Open another tab even if one is open.",
+          },
         },
       },
       icon: SquarePlus,
       execute: async (args?: {
         widgetId?: string;
-        viewId?: string;
-        placement?: Placement;
-        relativeTo?: string;
+        part?: PartId;
         title?: string;
+        newTab?: boolean;
       }) => {
         const widgetId =
           args?.widgetId ??
           (
             await dialogs.pick(
               "Add a widget…",
-              workbench.widgets.getAll().map((w) => ({
-                id: w.id,
-                label: w.title,
-                subtitle: w.description ?? w.id,
-                icon: w.icon,
-              })),
+              workbench.widgets
+                .getAll()
+                .filter((w) => w.id !== CHAT_WIDGET_ID)
+                .map((w) => ({
+                  id: w.id,
+                  label: w.title,
+                  subtitle: w.description ?? w.id,
+                  icon: w.icon,
+                })),
             )
           )?.id;
         if (!widgetId) return undefined;
-        if (!workbench.widgets.get(widgetId)) {
+        if (!workbench.widgets.get(widgetId))
           throw new Error(
             `No widget "${widgetId}"; layout.listWidgets lists them.`,
           );
-        }
-        if (args?.viewId) layout.ensureView(args.viewId);
-        const blockId = layout.openWidget(widgetId, {
-          viewId: args?.viewId,
-          placement: args?.placement,
-          relativeTo: args?.relativeTo,
-          title: args?.title,
-        });
-        return { blockId };
+        if (widgetId === CHAT_WIDGET_ID)
+          return workbench.commands.execute("agent.newChat");
+        return {
+          tabId: layout.openWidget(widgetId, {
+            part: args?.part,
+            title: args?.title,
+            newTab: args?.newTab,
+          }),
+        };
       },
     }),
     register({
-      id: "layout.closeBlock",
-      title: "Close Block",
+      id: "layout.closeTab",
+      title: "Close Tab",
       category: "Layout",
       description:
-        "Closes a block of the current view. Defaults to the focused block.",
-      args: {
-        type: "object",
-        properties: { blockId: { type: "string" } },
-      },
+        "Closes a tab (the focused one by default). The last agent chat stays.",
+      args: { type: "object", properties: { tabId: { type: "string" } } },
       icon: X,
-      execute: (args?: { blockId?: string }) =>
-        layout.closeBlock(args?.blockId),
+      execute: (args?: { tabId?: string }) => layout.closeTab(args?.tabId),
     }),
     register({
-      id: "layout.moveBlock",
-      title: "Move Block",
+      id: "layout.moveTab",
+      title: "Move Tab",
       category: "Layout",
       hidden: true,
       description:
-        'Moves a block within its view, as dragging its header does. Give "toBlockId" and "zone" (left, right, above, below, or center to swap the two), or "edge" (left, right, above, below) to dock it along that edge of the whole view.',
+        "Moves a tab to a part, as dragging it does: before the tab at `index` there, or at the end.",
       args: {
         type: "object",
         properties: {
-          blockId: { type: "string" },
-          toBlockId: { type: "string" },
-          zone: {
-            type: "string",
-            enum: ["left", "right", "above", "below", "center"],
-          },
-          edge: { type: "string", enum: ["left", "right", "above", "below"] },
+          tabId: { type: "string" },
+          part: partArg,
+          index: { type: "number" },
         },
-        required: ["blockId"],
+        required: ["tabId", "part"],
       },
       icon: Move,
-      execute: (args: {
-        blockId: string;
-        toBlockId?: string;
-        zone?: DockSide | "center";
-        edge?: DockSide;
-      }) => {
-        const target: DropTarget | undefined = args.edge
-          ? { kind: "edge", side: args.edge }
-          : args.toBlockId
-            ? {
-                kind: "block",
-                blockId: args.toBlockId,
-                zone: args.zone ?? "center",
-              }
-            : undefined;
-        if (!target) throw new Error('Give "toBlockId" or "edge".');
-        layout.moveBlock(args.blockId, target);
+      execute: (args: { tabId: string; part: PartId; index?: number }) => {
+        if (!findTab(layout.get(), args.tabId))
+          throw new Error(
+            `No tab "${args.tabId}"; workbench.getState lists them.`,
+          );
+        layout.moveTab(args.tabId, args.part, args.index);
       },
     }),
     register({
-      id: "layout.resetView",
-      title: "Reset View Layout",
-      category: "Layout",
-      description:
-        "Puts a view (the active one by default) back to its starting widgets, discarding what was added, closed or moved.",
-      args: {
-        type: "object",
-        properties: { viewId: { type: "string" } },
-      },
-      icon: RotateCcw,
-      execute: (args?: { viewId?: string }) => layout.resetView(args?.viewId),
-    }),
-    register({
-      id: "layout.focusBlock",
-      title: "Focus Block",
+      id: "layout.focusTab",
+      title: "Focus Tab",
       category: "Layout",
       hidden: true,
-      description: "Focuses a block of the current view.",
+      description: "Shows a tab and focuses it.",
       args: {
         type: "object",
-        properties: { blockId: { type: "string" } },
-        required: ["blockId"],
+        properties: { tabId: { type: "string" } },
+        required: ["tabId"],
       },
-      execute: (args: { blockId: string }) => layout.focusBlock(args.blockId),
+      execute: (args: { tabId: string }) => layout.focusTab(args.tabId),
+    }),
+    register({
+      id: "layout.reset",
+      title: "Reset Layout",
+      category: "Layout",
+      description:
+        "Puts every widget back in the part it starts in, discarding what was opened, closed, moved or resized.",
+      icon: RotateCcw,
+      execute: () => workbench.resetLayout(),
     }),
     register({
       id: "workbench.getState",
@@ -356,26 +395,29 @@ export const registerWorkbenchCommands = (
       category: "Workbench",
       hidden: true,
       description:
-        "What is on screen: the views and which is active, the blocks of the active view (with their ids), whether the agent panel is open, and the theme.",
+        "What is on screen: each part (left, center, bottom, right) with whether it is shown and its tabs (ids, widgets, which is active), the focused tab, the agent chats and the theme.",
       execute: () => {
-        const view = layout.activeView;
-        const blocks = allBlocks(view?.root ?? null);
+        const current = layout.get();
         return {
-          activeViewId: layout.activeViewId,
-          views: workbench.views.getAll().map((v) => ({
-            id: v.id,
-            title: v.title,
-            description: v.description,
-            hidden: v.hidden,
-          })),
-          blocks: blocks.map((b) => ({
-            id: b.id,
-            widgetId: b.widgetId,
-            title: workbench.widgets.get(b.widgetId)?.title ?? b.widgetId,
-            focused: b.id === view?.focusedBlockId,
-            maximized: b.id === view?.maximizedBlockId,
-          })),
-          agentPanelOpen: workbench.agentPanel.get().open,
+          parts: Object.fromEntries(
+            PART_IDS.map((part) => [
+              part,
+              {
+                shown: isPartShown(current, part),
+                tabs: current.parts[part].tabs.map((t) => ({
+                  id: t.id,
+                  widgetId: t.widgetId,
+                  title: t.title ?? titleOf(t.widgetId),
+                  active: t.id === current.parts[part].activeTabId,
+                  ...(t.widgetId === CHAT_WIDGET_ID
+                    ? { chatId: chatIdOf(t.state) }
+                    : {}),
+                })),
+              },
+            ]),
+          ),
+          focusedTabId: current.focusedTabId,
+          maximized: current.maximized,
           agentChats: workbench.agentChats.list().map((tab) => ({
             ...tab,
             active: tab.id === workbench.agentChats.activeId(),
@@ -386,13 +428,13 @@ export const registerWorkbenchCommands = (
     }),
     register({
       id: "layout.focusNext",
-      title: "Focus Next Block",
+      title: "Focus Next Part",
       category: "Layout",
       execute: () => layout.focusRelative(1),
     }),
     register({
       id: "layout.focusPrevious",
-      title: "Focus Previous Block",
+      title: "Focus Previous Part",
       category: "Layout",
       execute: () => layout.focusRelative(-1),
     }),
@@ -401,13 +443,7 @@ export const registerWorkbenchCommands = (
       title: "Focus Agent Chat",
       category: "Agent",
       icon: Sparkles,
-      execute: () => {
-        const chat = allBlocks(layout.activeView?.root ?? null).find(
-          (b) => b.widgetId === "riocomposer.chat",
-        );
-        if (chat) layout.focusBlock(chat.id);
-        else workbench.agentPanel.focus();
-      },
+      execute: () => workbench.focusChat(),
     }),
     register({
       id: "agent.newChat",
@@ -415,7 +451,7 @@ export const registerWorkbenchCommands = (
       category: "Agent",
       icon: Plus,
       description:
-        "Opens a new tab in the agent panel with its own conversation. Chats run in parallel. Returns the new chat's id.",
+        "Opens a new chat tab with its own conversation, beside the other chats. Chats run in parallel. Returns the new chat's id.",
       args: {
         type: "object",
         properties: {
@@ -424,7 +460,7 @@ export const registerWorkbenchCommands = (
       },
       execute: (args?: { title?: string }) => {
         const chatId = workbench.agentChats.open(args?.title);
-        workbench.agentPanel.focus();
+        workbench.focusChat(chatId);
         return { chatId };
       },
     }),
@@ -433,7 +469,7 @@ export const registerWorkbenchCommands = (
       title: "Close Agent Chat",
       category: "Agent",
       description:
-        "Closes a tab of the agent panel (the one showing by default) and ends its conversation. The last tab stays.",
+        "Closes an agent chat tab (the one showing by default) and ends its conversation. The last tab stays.",
       args: {
         type: "object",
         properties: { chatId: { type: "string" } },
@@ -458,10 +494,16 @@ export const registerWorkbenchCommands = (
     }),
     register({
       id: "workbench.toggleAgentPanel",
-      title: "Toggle Agent Panel",
+      title: "Toggle Agent Side Bar",
       category: "View",
+      description:
+        "Shows or hides the right part, where the agent's chats are.",
       icon: PanelRight,
-      execute: () => workbench.agentPanel.toggle(),
+      execute: () => {
+        if (isPartShown(layout.get(), "right"))
+          layout.setPartVisible("right", false);
+        else workbench.focusChat();
+      },
     }),
   ];
 

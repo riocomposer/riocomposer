@@ -57,7 +57,11 @@ const useSettingsSchema = (ctx: UiContext) => {
                 title: c.category ? `${c.category}: ${c.title}` : c.title,
                 description: c.description,
               })),
-              views: ctx.views.getAll(),
+              views: ctx.widgets.getAll().map((w) => ({
+                id: w.id,
+                title: w.title,
+                description: w.description,
+              })),
               models,
             }),
           },
@@ -65,10 +69,7 @@ const useSettingsSchema = (ctx: UiContext) => {
       });
     };
     void update();
-    const subscriptions = [
-      ctx.views.onDidChange(() => void update()),
-      ctx.themes.onDidChange(() => void update()),
-    ];
+    const subscriptions = [ctx.themes.onDidChange(() => void update())];
     return () => {
       cancelled = true;
       for (const s of subscriptions) s.dispose();

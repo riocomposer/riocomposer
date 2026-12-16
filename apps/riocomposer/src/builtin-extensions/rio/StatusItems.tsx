@@ -1,0 +1,96 @@
+import type { StatusItemProps } from "@riocomposer/sdk";
+import { cn } from "@riocomposer/ui";
+import {
+  CircleAlert,
+  FolderTree,
+  ShieldAlert,
+  TriangleAlert,
+} from "lucide-react";
+import { useEditorState } from "./editorState";
+import { useRio } from "./useRio";
+
+const item =
+  "flex h-6 cursor-pointer items-center gap-1 rounded px-2 hover:bg-muted hover:text-foreground";
+
+/** The open workspace, and whether its own code may run. */
+export const WorkspaceStatus = ({ ctx }: StatusItemProps) => {
+  const { state, run } = useRio(ctx);
+  if (!state) return null;
+  if (!state.root)
+    return (
+      <button
+        type="button"
+        className={item}
+        onClick={() => run("rio.openWorkspace")}
+      >
+        <FolderTree size={12} /> Open a workspace
+      </button>
+    );
+  return (
+    <>
+      <button
+        type="button"
+        className={item}
+        title={state.root}
+        onClick={() => run("views.show", { widgetId: "rio.workspace" })}
+      >
+        <FolderTree size={12} /> {state.name}
+      </button>
+      {!state.trusted && (
+        <button
+          type="button"
+          className={cn(item, "text-warning")}
+          title="Rio does not run this workspace's own modules until you trust it."
+          onClick={() => run("rio.trustWorkspace")}
+        >
+          <ShieldAlert size={12} /> Restricted
+        </button>
+      )}
+    </>
+  );
+};
+
+/** Errors and warnings across the workspace's projects, like VS Code's problem counts. */
+export const ProblemsStatus = ({ ctx }: StatusItemProps) => {
+  const { state, run } = useRio(ctx);
+  if (!state?.root) return null;
+  const errors = state.projects.reduce((n, p) => n + p.errors, 0);
+  const warnings = state.projects.reduce((n, p) => n + p.warnings, 0);
+  return (
+    <button
+      type="button"
+      className={item}
+      title="Problems: the selected project's are listed under its timeline"
+      onClick={() => run("layout.addWidget", { widgetId: "rio.timeline" })}
+    >
+      <CircleAlert size={12} className={cn(errors > 0 && "text-destructive")} />{" "}
+      {errors}
+      <TriangleAlert
+        size={12}
+        className={cn("ml-1", warnings > 0 && "text-warning")}
+      />{" "}
+      {warnings}
+    </button>
+  );
+};
+
+const clock = (t: number, fps: number) => {
+  const whole = Math.floor(t);
+  const frames = Math.round((t - whole) * fps);
+  return `${String(Math.floor(whole / 60)).padStart(2, "0")}:${String(whole % 60).padStart(2, "0")}:${String(frames).padStart(2, "0")}`;
+};
+
+/** The playhead and the frame rate of the project being edited. */
+export const PlayheadStatus = (_: StatusItemProps) => {
+  const editor = useEditorState();
+  if (!editor.project) return null;
+  return (
+    <span
+      className="flex h-6 items-center gap-3 px-2 font-mono"
+      title="Playhead (minutes:seconds:frames)"
+    >
+      <span>{clock(editor.time, editor.fps)}</span>
+      <span className="font-sans">{editor.fps} fps</span>
+    </span>
+  );
+};

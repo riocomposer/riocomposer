@@ -1,6 +1,5 @@
 import type { UiExtension } from "@riocomposer/sdk";
 import chat from "./chat/ui";
-import home from "./home/ui";
 import type { BuiltinExtensionId } from "./manifest";
 import prompts from "./prompts/ui";
 import rio from "./rio/ui";
@@ -10,7 +9,6 @@ import settings from "./settings/ui";
 export const builtinUiExtensions: Partial<
   Record<BuiltinExtensionId, UiExtension>
 > = {
-  home,
   rio,
   chat,
   prompts,

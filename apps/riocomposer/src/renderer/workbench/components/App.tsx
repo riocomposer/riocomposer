@@ -1,19 +1,21 @@
+import type { PartId } from "@riocomposer/sdk";
 import {
-  Button,
   cn,
   ModalProvider,
   ToastContainer,
   ToastProvider,
   useModal,
 } from "@riocomposer/ui";
-import { useEffect, useState } from "react";
-import { useLayout, useViews, useWorkbench } from "../WorkbenchContext";
-import { AgentPanel } from "./AgentPanel";
-import { Dock } from "./Dock";
-import { Launcher } from "./Launcher";
+import { useEffect } from "react";
+import { isPartShown } from "../layout/layoutModel";
+import { useLayout, useWorkbench } from "../WorkbenchContext";
+import { ActivityBar } from "./ActivityBar";
 import { Overlays } from "./Overlays";
+import { PartView } from "./Part";
+import { Sash } from "./Sash";
 import { StatusBar } from "./StatusBar";
 import { TopBar } from "./TopBar";
+import { TabDragProvider } from "./tabDrag";
 
 const DialogBridge = () => {
   const { workbench } = useWorkbench();
@@ -22,82 +24,99 @@ const DialogBridge = () => {
   return null;
 };
 
-/** Shown while the active view's extension is still loading, or after it went away. */
-const MissingView = () => {
-  const { workbench } = useWorkbench();
-  const first = workbench.views.getVisible()[0];
-  return (
-    <div className="flex h-full flex-col items-center justify-center gap-3 text-muted-foreground">
-      <p className="text-sm">This view is not available.</p>
-      {first && (
-        <Button onClick={() => workbench.layout.showView(first.id)}>
-          Go to {first.title}
-        </Button>
-      )}
-    </div>
-  );
-};
+const sideMax = () => Math.round(window.innerWidth * 0.6);
+const bottomMax = () => Math.round(window.innerHeight * 0.75);
 
 const Shell = () => {
   const { workbench } = useWorkbench();
   const layout = useLayout();
-  const views = useViews();
-  const activeId = layout.activeViewId;
-  const activeExists = views.some((view) => view.id === activeId);
-  const active = layout.views[activeId];
-
-  // A view gets its state from its template the first time it is shown, and
-  // a newer template when it has one and the user never rearranged the view.
-  useEffect(() => {
-    if (activeExists) workbench.layout.ensureView(activeId);
-  }, [workbench, activeId, activeExists]);
-
-  // Views stay mounted once visited, so switching never restarts their widgets.
-  const [visited, setVisited] = useState<string[]>([]);
-  useEffect(() => {
-    setVisited((ids) => (ids.includes(activeId) ? ids : [...ids, activeId]));
-  }, [activeId]);
-  const mounted = visited.filter((id) => layout.views[id]);
+  const { parts, maximized } = layout;
+  const shown = (part: PartId) => isPartShown(layout, part);
+  const fill = (part: PartId) => maximized === part;
 
   useEffect(() => {
-    const focused = active?.focusedBlockId;
-    const element = focused
-      ? document.querySelector(`[data-block-id="${focused}"]`)
-      : null;
-    workbench.contextKeys.set("activeView", activeId);
-    workbench.contextKeys.set("focusedBlock", focused);
-    workbench.contextKeys.set(
-      "focusedWidget",
-      element?.getAttribute("data-widget-id") ?? undefined,
-    );
-  }, [workbench, activeId, active?.focusedBlockId]);
+    const focused = layout.focusedTabId;
+    const widget = focused
+      ? Object.values(layout.parts)
+          .flatMap((p) => p.tabs)
+          .find((t) => t.id === focused)?.widgetId
+      : undefined;
+    workbench.contextKeys.set("focusedTab", focused);
+    workbench.contextKeys.set("focusedWidget", widget);
+  }, [workbench, layout]);
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground">
       <TopBar />
-      <div className="flex min-h-0 flex-1">
-        <Launcher />
-        <main className="relative min-w-0 flex-1">
-          {mounted.map((id) => {
-            const view = layout.views[id];
-            return (
-              view && (
-                <div
-                  key={id}
-                  className={cn(
-                    "absolute inset-0",
-                    id !== activeId && "hidden",
-                  )}
-                >
-                  <Dock view={view} />
-                </div>
-              )
-            );
-          })}
-          {!activeExists && <MissingView />}
-        </main>
-        <AgentPanel />
-      </div>
+      <TabDragProvider>
+        <div className="flex min-h-0 flex-1 gap-1.5 pr-1.5 pb-1.5">
+          <ActivityBar />
+          <div
+            className={cn(
+              "relative min-w-0 shrink-0",
+              !shown("left") && "hidden",
+              fill("left") && "flex-1",
+            )}
+            style={fill("left") ? undefined : { width: parts.left.size }}
+          >
+            <PartView part="left" />
+            <Sash
+              edge="right"
+              size={parts.left.size}
+              onResize={(size) =>
+                workbench.layout.setPartSize("left", Math.min(size, sideMax()))
+              }
+            />
+          </div>
+          <div
+            className={cn(
+              "flex min-w-0 flex-1 flex-col gap-1.5",
+              !shown("center") && !shown("bottom") && "hidden",
+            )}
+          >
+            <div className={cn("min-h-0 flex-1", !shown("center") && "hidden")}>
+              <PartView part="center" />
+            </div>
+            <div
+              className={cn(
+                "relative min-h-0 shrink-0",
+                !shown("bottom") && "hidden",
+                fill("bottom") && "flex-1",
+              )}
+              style={fill("bottom") ? undefined : { height: parts.bottom.size }}
+            >
+              <Sash
+                edge="top"
+                size={parts.bottom.size}
+                onResize={(size) =>
+                  workbench.layout.setPartSize(
+                    "bottom",
+                    Math.min(size, bottomMax()),
+                  )
+                }
+              />
+              <PartView part="bottom" />
+            </div>
+          </div>
+          <div
+            className={cn(
+              "relative min-w-0 shrink-0",
+              !shown("right") && "hidden",
+              fill("right") && "flex-1",
+            )}
+            style={fill("right") ? undefined : { width: parts.right.size }}
+          >
+            <Sash
+              edge="left"
+              size={parts.right.size}
+              onResize={(size) =>
+                workbench.layout.setPartSize("right", Math.min(size, sideMax()))
+              }
+            />
+            <PartView part="right" />
+          </div>
+        </div>
+      </TabDragProvider>
       <StatusBar />
       <Overlays />
     </div>

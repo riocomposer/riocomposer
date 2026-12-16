@@ -21,14 +21,13 @@ export type {
   FileType,
 } from "./common/fs";
 export type {
-  BlockNode,
   Layout,
-  LayoutNode,
   OpenWidgetOptions,
-  Placement,
-  SplitNode,
-  ViewState,
+  Part,
+  PartId,
+  Tab,
 } from "./common/layout";
+export { PART_IDS } from "./common/layout";
 export type { RiocomposerPaths } from "./common/paths";
 export type {
   PromptDefinition,
@@ -36,12 +35,7 @@ export type {
   PromptPlacement,
   PromptVariable,
 } from "./common/prompt";
-export type {
-  ViewLayoutTemplate,
-  ViewOverride,
-  ViewPosition,
-  ViewsSettings,
-} from "./common/view";
+export type { ViewOverride, ViewsSettings } from "./common/view";
 export {
   type AgentChatPromptsApi,
   type AgentPrompt,
@@ -53,7 +47,6 @@ export {
   type ApprovalsApi,
   type DialogsApi,
   defineUiExtension,
-  defineView,
   defineWidget,
   type HostChannel,
   type LayoutApi,
@@ -72,10 +65,7 @@ export {
   type UiContext,
   type UiExtension,
   type UiFileSystem,
-  type ViewDefinition,
-  type ViewInfo,
-  type ViewsApi,
-  type ViewToolbarItem,
+  type WidgetAction,
   type WidgetDefinition,
   type WidgetProps,
   type WidgetRegistryApi,

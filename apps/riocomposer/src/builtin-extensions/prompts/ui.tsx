@@ -9,6 +9,8 @@ export default defineUiExtension({
       title: "Prompts",
       description: "Every prompt that shapes the agents, read-only",
       icon: ScrollText,
+      defaultPart: "left",
+      order: 17,
       component: PromptsWidget,
     });
     ctx.commands.register({
@@ -44,14 +46,6 @@ export default defineUiExtension({
         if (!prompt) throw new Error(`There is no prompt "${id}".`);
         return prompt;
       },
-    });
-    ctx.views.register({
-      id: "riocomposer.prompts",
-      title: "Prompts",
-      description: "Every prompt the agents and models are given",
-      icon: ScrollText,
-      order: 17,
-      layout: { widget: "riocomposer.prompts" },
     });
   },
 });

@@ -1,6 +1,5 @@
 import { defineUiExtension } from "@riocomposer/sdk";
 import {
-  Clapperboard,
   FolderTree,
   GanttChart,
   MonitorPlay,
@@ -9,11 +8,10 @@ import {
 import { registerRioCommands } from "./commands";
 import { InspectorWidget } from "./InspectorWidget";
 import type { RioHostMethods, RioState } from "./protocol";
+import { PlayheadStatus, ProblemsStatus, WorkspaceStatus } from "./StatusItems";
 import { TimelineWidget } from "./TimelineWidget";
 import { ViewportWidget } from "./ViewportWidget";
 import { WorkspaceWidget } from "./WorkspaceWidget";
-
-const VIEW = "rio.workspace";
 
 const AGENT_PROMPT = `The user is working in Rio, an AI video editor, on the workspace {{workspace}}.
 
@@ -39,59 +37,9 @@ export default defineUiExtension({
       title: "Workspace",
       description: "The open Rio workspace and its projects",
       icon: FolderTree,
-      component: WorkspaceWidget,
-    });
-    ctx.widgets.register({
-      id: "rio.timeline",
-      title: "Timeline",
-      description: "The selected project's tracks, clips, markers and problems",
-      icon: GanttChart,
-      component: TimelineWidget,
-    });
-    ctx.widgets.register({
-      id: "rio.viewport",
-      title: "Viewport",
-      description:
-        "The frame at the playhead, with play, pause and frame steps",
-      icon: MonitorPlay,
-      component: ViewportWidget,
-    });
-    ctx.widgets.register({
-      id: "rio.inspector",
-      title: "Inspector",
-      description: "The selected clip's timing and params",
-      icon: SlidersHorizontal,
-      component: InspectorWidget,
-    });
-    ctx.views.register({
-      id: VIEW,
-      title: "Rio",
-      description: "Workspaces, projects and their timelines",
-      icon: Clapperboard,
-      order: 1,
-      layout: {
-        split: "row",
-        sizes: [1, 5],
-        children: [
-          { widget: "rio.workspace" },
-          {
-            split: "column",
-            sizes: [3, 2],
-            children: [
-              {
-                split: "row",
-                sizes: [3, 1.3],
-                children: [
-                  { widget: "rio.viewport" },
-                  { widget: "rio.inspector" },
-                ],
-              },
-              { widget: "rio.timeline" },
-            ],
-          },
-        ],
-      },
-      toolbar: [
+      defaultPart: "left",
+      order: 0,
+      actions: [
         {
           command: "rio.openWorkspace",
           title: "Open Workspace…",
@@ -103,8 +51,41 @@ export default defineUiExtension({
           icon: "folder-plus",
         },
         { command: "rio.check", title: "Check Workspace", icon: "list-checks" },
-        { command: "rio.togglePlay", title: "Play / Pause", icon: "play" },
       ],
+      component: WorkspaceWidget,
+    });
+    ctx.widgets.register({
+      id: "rio.timeline",
+      title: "Timeline",
+      description: "The selected project's tracks, clips, markers and problems",
+      icon: GanttChart,
+      defaultPart: "bottom",
+      component: TimelineWidget,
+    });
+    ctx.widgets.register({
+      id: "rio.viewport",
+      title: "Viewport",
+      description:
+        "The frame at the playhead, with play, pause and frame steps",
+      icon: MonitorPlay,
+      defaultPart: "center",
+      actions: [
+        {
+          command: "rio.togglePlay",
+          title: "Play / Pause (space)",
+          icon: "play",
+        },
+      ],
+      component: ViewportWidget,
+    });
+    ctx.widgets.register({
+      id: "rio.inspector",
+      title: "Inspector",
+      description: "The selected clip's timing and params",
+      icon: SlidersHorizontal,
+      defaultPart: "right",
+      order: 200,
+      component: InspectorWidget,
     });
     ctx.prompts.register({
       id: "rio.workspace",
@@ -123,7 +104,25 @@ export default defineUiExtension({
       ],
       template: AGENT_PROMPT,
     });
-    ctx.agentPrompts.pinToView(VIEW, {
+    ctx.statusBar.register({
+      id: "rio.workspace",
+      alignment: "left",
+      priority: 0,
+      component: WorkspaceStatus,
+    });
+    ctx.statusBar.register({
+      id: "rio.problems",
+      alignment: "left",
+      priority: 10,
+      component: ProblemsStatus,
+    });
+    ctx.statusBar.register({
+      id: "rio.playhead",
+      alignment: "right",
+      priority: 0,
+      component: PlayheadStatus,
+    });
+    const rioPrompt = {
       id: "rio.workspace",
       label: "Rio",
       promptId: "rio.workspace",
@@ -135,7 +134,14 @@ export default defineUiExtension({
             : "none yet (ask the user to open or create one)",
         };
       },
-    });
+    };
+    for (const widget of [
+      "rio.workspace",
+      "rio.viewport",
+      "rio.timeline",
+      "rio.inspector",
+    ])
+      ctx.agentPrompts.pinToWidget(widget, rioPrompt);
     return registerRioCommands(ctx, call);
   },
 });

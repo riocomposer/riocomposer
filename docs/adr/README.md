@@ -28,3 +28,4 @@ One file per decision, numbered, never rewritten. A changed decision gets a new 
 | [0022](0022-steps-one-time-locked-work.md) | Steps: one-time work that produces files, recorded in a lock | Accepted |
 | [0023](0023-expensive-outputs-stay-raw.md) | Expensive outputs stay raw; everything else is derived live | Accepted |
 | [0024](0024-cues-and-follow.md) | Markers can carry cues; a clip follows them, and its module moves between them | Accepted |
+| [0025](0025-vscode-layout.md) | The window is laid out like VS Code: four parts of tabs | Accepted |

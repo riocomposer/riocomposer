@@ -11,7 +11,7 @@ const TEMPLATES: Record<string, { system: boolean; text: string }> = {
 
 const make = () => {
   let view = "work";
-  const state = new AgentPromptsState(() => view, {
+  const state = new AgentPromptsState(() => [view], {
     isSystem: (id) => TEMPLATES[id]?.system ?? false,
     render: async (id, values = {}) =>
       (TEMPLATES[id]?.text ?? "").replace(/\{\{x\}\}/g, values.x ?? ""),

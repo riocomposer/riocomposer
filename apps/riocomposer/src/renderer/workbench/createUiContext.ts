@@ -12,19 +12,12 @@ export const createUiContext = (
   extension: Pick<ExtensionInfo, "id" | "displayName" | "path">,
   store: DisposableStore,
 ): UiContext => {
-  const { connection, layout, views } = workbench;
+  const { connection, layout } = workbench;
   const ctx: UiContext = {
     extension,
     paths: {
       home: workbench.appInfo.home,
       riocomposerHome: workbench.appInfo.riocomposerHome,
-    },
-    views: {
-      register: (view) => store.add(views.register(view, extension.id)),
-      getAll: () => views.getAll(),
-      active: () => views.get(layout.activeViewId),
-      show: (id) => layout.showView(id),
-      onDidChange: (listener) => store.add(views.onDidChange(listener)),
     },
     statusBar: {
       register: (item) => {
@@ -65,10 +58,11 @@ export const createUiContext = (
     layout: {
       get: () => layout.get(),
       onDidChange: (listener) => store.add(layout.onDidChange(listener)),
-      focusBlock: (blockId) => layout.focusBlock(blockId),
-      setBlockState: (blockId, state) => layout.setBlockState(blockId, state),
+      focusTab: (tabId) => layout.focusTab(tabId),
+      setTabState: (tabId, state) => layout.setTabState(tabId, state),
       openWidget: (widgetId, options) => layout.openWidget(widgetId, options),
-      closeBlock: (blockId) => layout.closeBlock(blockId),
+      closeTab: (tabId) => layout.closeTab(tabId),
+      setPartVisible: (part, visible) => layout.setPartVisible(part, visible),
     },
     host: {
       call: (method, ...args) =>
@@ -107,7 +101,7 @@ export const createUiContext = (
     agentChats: {
       open: (options) => {
         const id = workbench.agentChats.open(options?.title, options?.message);
-        workbench.agentPanel.focus();
+        workbench.focusChat(id);
         return id;
       },
       takeInitialMessage: (chatId) =>
@@ -130,10 +124,10 @@ export const createUiContext = (
       attach: (prompt, question) => {
         const chatId = workbench.agentChats.open(prompt.label, question);
         workbench.agentPrompts.attach(chatId, prompt);
-        workbench.agentPanel.focus();
+        workbench.focusChat(chatId);
       },
-      pinToView: (viewId, prompt) =>
-        store.add(workbench.agentPrompts.pin(viewId, prompt)),
+      pinToWidget: (widgetId, prompt) =>
+        store.add(workbench.agentPrompts.pin(widgetId, prompt)),
       chat: (chatId) => ({
         list: () => workbench.agentPrompts.chips(chatId),
         read: (id) => workbench.agentPrompts.read(chatId, id),

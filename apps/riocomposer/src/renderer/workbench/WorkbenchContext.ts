@@ -1,6 +1,5 @@
-import type { AgentChatTab, Layout, ViewInfo } from "@riocomposer/sdk";
+import type { AgentChatTab, Layout } from "@riocomposer/sdk";
 import { createContext, useContext, useSyncExternalStore } from "react";
-import type { AgentPanelSnapshot } from "./AgentPanelState";
 import type { ExtensionLoader } from "./ExtensionLoader";
 import type { Workbench } from "./Workbench";
 
@@ -28,18 +27,6 @@ export const useLayout = (): Layout => {
       return () => d.dispose();
     },
     () => workbench.layout.get(),
-  );
-};
-
-/** Every view (hidden ones included) in left-bar order; re-renders when views or their settings change. */
-export const useViews = (): ViewInfo[] => {
-  const { workbench } = useWorkbench();
-  return useSyncExternalStore(
-    (onChange) => {
-      const d = workbench.views.onDidChange(onChange);
-      return () => d.dispose();
-    },
-    () => workbench.views.getAll(),
   );
 };
 
@@ -76,18 +63,6 @@ export const useOverlaysVersion = (): number => {
       return () => d.dispose();
     },
     () => workbench.overlays.getVersion(),
-  );
-};
-
-/** Whether the agent panel is open, how wide, and focus requests; re-renders on change. */
-export const useAgentPanel = (): AgentPanelSnapshot => {
-  const { workbench } = useWorkbench();
-  return useSyncExternalStore(
-    (onChange) => {
-      const d = workbench.agentPanel.onDidChange(onChange);
-      return () => d.dispose();
-    },
-    () => workbench.agentPanel.get(),
   );
 };
 

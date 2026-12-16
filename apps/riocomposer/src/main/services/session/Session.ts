@@ -176,7 +176,7 @@ export class Session {
               {
                 id: `settings.view.${viewId}`,
                 title: `Your instructions for ${viewId}`,
-                description: `Written by you in settings.json under views.overrides.${viewId}.agentPrompt. Part of the agent's system prompt while that view is showing.`,
+                description: `Written by you in settings.json under views.overrides.${viewId}.agentPrompt. Part of the agent's system prompt while that widget is on screen.`,
                 area: "Your instructions",
                 runtime: "pi" as const,
                 placement: "system" as const,
