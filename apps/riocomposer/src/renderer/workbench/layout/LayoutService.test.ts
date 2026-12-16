@@ -1,4 +1,4 @@
-import type { Layout, ViewLayoutTemplate } from "@riocomposer/sdk";
+import type { Layout, ViewLayoutTemplate, ViewState } from "@riocomposer/sdk";
 import { describe, expect, it } from "vitest";
 import { LayoutService } from "./LayoutService";
 import { allBlocks, emptyLayout } from "./layoutModel";
@@ -46,6 +46,54 @@ describe("LayoutService", () => {
     expect(allBlocks(reloaded.get().views.two?.root ?? null)[0]?.state).toEqual(
       { picked: 1 },
     );
+  });
+
+  it("gives an untouched view a changed template, and keeps a rearranged one", () => {
+    const { service } = make();
+    service.showView("two");
+    const saved = service.get();
+    const grown = {
+      ...TEMPLATES,
+      two: {
+        split: "row" as const,
+        children: [
+          { widget: "w.left" },
+          { widget: "w.new" },
+          { widget: "w.right" },
+        ],
+      },
+    };
+    const fresh = new LayoutService(saved, {
+      save: () => undefined,
+      templateOf: (id) => grown[id as keyof typeof grown],
+    });
+    fresh.ensureView("two");
+    expect(widgets(fresh, "two")).toEqual(["w.left", "w.new", "w.right"]);
+
+    service.openWidget("w.extra");
+    const mine = new LayoutService(service.get(), {
+      save: () => undefined,
+      templateOf: (id) => grown[id as keyof typeof grown],
+    });
+    mine.ensureView("two");
+    expect(widgets(mine, "two")).toEqual(["w.left", "w.extra", "w.right"]);
+  });
+
+  it("upgrades a view saved before templates were recorded only if it shows nothing the user added", () => {
+    const { service } = make();
+    service.showView("two");
+    const legacy = service.get();
+    const { template: _, ...old } = legacy.views.two as ViewState;
+    const plain = {
+      ...legacy,
+      views: {
+        ...legacy.views,
+        two: { ...old, root: allBlocks(old.root)[0] ?? null },
+      },
+    };
+    const upgraded = make(plain).service;
+    upgraded.ensureView("two");
+    expect(widgets(upgraded, "two")).toEqual(["w.left", "w.right"]);
   });
 
   it("adds widgets beside the focused block, focusing the new one", () => {

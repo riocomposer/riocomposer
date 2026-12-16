@@ -27,6 +27,8 @@ export type ViewState = {
   root: LayoutNode | null;
   focusedBlockId?: string;
   maximizedBlockId?: string;
+  /** The template this arrangement started from (as JSON), so a changed template can replace an arrangement the user never touched. */
+  template?: string;
 };
 
 export type Layout = {

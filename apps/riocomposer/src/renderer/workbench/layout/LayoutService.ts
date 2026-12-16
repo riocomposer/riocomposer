@@ -12,9 +12,11 @@ import {
   type DropTarget,
   findBlockInLayout,
   insertBlock,
+  isUntouched,
   moveBlock,
   removeBlock,
   setSplitSizes,
+  templateKey,
   updateBlock,
 } from "./layoutModel";
 
@@ -63,11 +65,29 @@ export class LayoutService {
     this.changed.fire(layout);
   }
 
-  /** Gives a view its starting state from its template, the first time only. */
+  /**
+   * Gives a view its starting state from its template the first time. Later
+   * the user's arrangement is kept, unless the template has changed since and
+   * the user never rearranged it: then the new template replaces it.
+   */
   ensureView(viewId: string): ViewState {
     const existing = this.layout.views[viewId];
-    if (existing) return existing;
-    const fresh = createViewState(this.deps.templateOf(viewId));
+    const template = this.deps.templateOf(viewId);
+    if (existing) {
+      const key = templateKey(template);
+      if (existing.template === key || !template) return existing;
+      let next: ViewState;
+      if (isUntouched(existing, template)) next = createViewState(template);
+      else if (existing.template === undefined)
+        next = { ...existing, template: key };
+      else return existing;
+      this.commit({
+        ...this.layout,
+        views: { ...this.layout.views, [viewId]: next },
+      });
+      return next;
+    }
+    const fresh = createViewState(template);
     this.commit({
       ...this.layout,
       views: { ...this.layout.views, [viewId]: fresh },

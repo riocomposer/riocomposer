@@ -49,7 +49,42 @@ export const createViewState = (
   template: ViewLayoutTemplate | undefined,
 ): ViewState => {
   const root = instantiateTemplate(template);
-  return { root, focusedBlockId: allBlocks(root)[0]?.id };
+  return {
+    root,
+    focusedBlockId: allBlocks(root)[0]?.id,
+    template: templateKey(template),
+  };
+};
+
+export const templateKey = (template: ViewLayoutTemplate | undefined) =>
+  JSON.stringify(template ?? null);
+
+/** A tree's arrangement without ids or sizes: which widgets, split which way. */
+const shapeOf = (node: LayoutNode | null): unknown =>
+  !node
+    ? null
+    : node.type === "block"
+      ? node.widgetId
+      : { [node.direction]: node.children.map(shapeOf) };
+
+/**
+ * Whether a saved view is still exactly as its template made it, so a newer
+ * template may replace it. Views saved before templates were recorded count
+ * as untouched when every widget they show is in the new template.
+ */
+export const isUntouched = (
+  view: ViewState,
+  current: ViewLayoutTemplate | undefined,
+): boolean => {
+  if (view.template !== undefined) {
+    const made = instantiateTemplate(JSON.parse(view.template));
+    return JSON.stringify(shapeOf(made)) === JSON.stringify(shapeOf(view.root));
+  }
+  const blocks = allBlocks(view.root);
+  const wanted = new Set(
+    allBlocks(instantiateTemplate(current)).map((b) => b.widgetId),
+  );
+  return blocks.length > 0 && blocks.every((b) => wanted.has(b.widgetId));
 };
 
 export const emptyLayout = (activeViewId: string): Layout => ({
