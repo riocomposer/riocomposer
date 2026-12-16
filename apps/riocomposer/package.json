@@ -6,6 +6,7 @@
   "type": "module",
   "main": "./out/main/index.js",
   "bin": {
+    "rio": "bin/rio.js",
     "riocomposer": "bin/riocomposer.js"
   },
   "files": [
@@ -29,11 +30,14 @@
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.5.2",
-    "electron": "^45.7.0"
+    "electron": "^45.7.0",
+    "esbuild": "^0.27.7"
   },
   "devDependencies": {
     "@riocomposer/core": "*",
+    "@riocomposer/engine": "*",
     "@riocomposer/sdk": "*",
+    "@riocomposer/timeline": "*",
     "@riocomposer/ui": "*",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^22.20.8",

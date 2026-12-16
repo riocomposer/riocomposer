@@ -7,7 +7,10 @@ export default defineConfig({
   main: {
     build: {
       rollupOptions: {
-        input: { index: resolve(__dirname, "src/main/index.ts") },
+        input: {
+          index: resolve(__dirname, "src/main/index.ts"),
+          cli: resolve(__dirname, "src/cli/rio.ts"),
+        },
       },
     },
   },
