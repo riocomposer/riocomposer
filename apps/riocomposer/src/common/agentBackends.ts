@@ -4,7 +4,7 @@ export const AGENT_BACKENDS = [
     id: "pi",
     name: "pi",
     description:
-      "pi, in-process. Any provider pi can reach: Anthropic, OpenAI, OpenRouter and more, with pi's logins or provider keys.",
+      "pi, in-process: any model from any provider pi can reach (OpenRouter, OpenAI, Google, …). Connect providers from the model picker.",
   },
   {
     id: "claude-code",
@@ -16,12 +16,6 @@ export const AGENT_BACKENDS = [
     id: "codex",
     name: "Codex",
     description: "OpenAI Codex through its SDK, with your Codex login.",
-  },
-  {
-    id: "opencode",
-    name: "OpenCode",
-    description:
-      "OpenCode, with any provider it is set up for (OpenRouter included).",
   },
 ] as const;
 

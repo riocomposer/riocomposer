@@ -10,11 +10,7 @@ import type {
   AgentSessionSummary,
   ChatImage,
 } from "@riocomposer/sdk";
-import type {
-  AgentToolDefinition,
-  AgentToolResult,
-} from "@riocomposer/sdk/host";
-import { z } from "zod";
+import type { AgentToolDefinition } from "@riocomposer/sdk/host";
 import type { SystemSection } from "../../../../../common/agentPrompts";
 import type {
   AgentHarness,
@@ -25,6 +21,7 @@ import type {
   NeutralMessage,
   SessionRef,
 } from "../AgentHarness";
+import { jsonSchemaToShape, runAgentTool } from "../agentTools";
 import { sectionTag } from "../systemSections";
 import {
   type ClaudeMessage,
@@ -224,6 +221,28 @@ export class ClaudeCodeHarness implements AgentHarness {
     return this.models;
   }
 
+  /** Claude Code logs in on its own; this checks the login and says whose it is. */
+  async connect(): Promise<void> {
+    const query = await this.ensureQuery();
+    let account: Awaited<ReturnType<Query["accountInfo"]>>;
+    try {
+      account = await query.accountInfo();
+    } catch (error) {
+      throw new Error(
+        `${this.setupHint} (${error instanceof Error ? error.message : String(error)})`,
+      );
+    }
+    const who = account.email ?? account.organization ?? "your account";
+    const plan = account.subscriptionType
+      ? `, ${account.subscriptionType}`
+      : "";
+    this.options.emit({
+      type: "notice",
+      message: `Claude Code is logged in as ${who}${plan}.`,
+      level: "info",
+    });
+  }
+
   async setModel(_provider: string, id: string): Promise<void> {
     this.model = id;
     await this.query?.setModel(id);
@@ -391,37 +410,7 @@ export class ClaudeCodeHarness implements AgentHarness {
       tool.name,
       tool.description,
       jsonSchemaToShape(tool.parameters),
-      async (args) => {
-        try {
-          const raw = await tool.execute(args, {
-            signal: new AbortController().signal,
-            update: () => {},
-          });
-          const result: AgentToolResult =
-            typeof raw === "string" ? { text: raw } : raw;
-          return {
-            isError: result.isError,
-            content: [
-              { type: "text" as const, text: result.text },
-              ...(result.images ?? []).map((image) => ({
-                type: "image" as const,
-                data: image.data,
-                mimeType: image.mimeType,
-              })),
-            ],
-          };
-        } catch (error) {
-          return {
-            isError: true,
-            content: [
-              {
-                type: "text" as const,
-                text: error instanceof Error ? error.message : String(error),
-              },
-            ],
-          };
-        }
-      },
+      (args) => runAgentTool(tool, args),
     );
   }
 
@@ -433,22 +422,6 @@ export class ClaudeCodeHarness implements AgentHarness {
 
 const defaultLoadSdk = async (): Promise<ClaudeSdk> =>
   import("@anthropic-ai/claude-agent-sdk");
-
-/** A tool's JSON Schema as the Zod shape the SDK's `tool()` takes. */
-export const jsonSchemaToShape = (
-  schema: unknown,
-): Record<string, z.ZodType> => {
-  const { properties = {}, required = [] } = (schema ?? {}) as {
-    properties?: Record<string, unknown>;
-    required?: string[];
-  };
-  return Object.fromEntries(
-    Object.entries(properties).map(([name, property]) => {
-      const type = z.fromJSONSchema(property as never);
-      return [name, required.includes(name) ? type : type.optional()];
-    }),
-  );
-};
 
 /** The messages Claude Code reads, written as the user sends them. */
 class InputQueue implements AsyncIterable<SDKUserMessage> {

@@ -93,6 +93,7 @@ export const createAgentClient = (connection: HostConnection): AgentClient => ({
     listModels: () => connection.invoke("agent.listModels"),
     setModel: (provider, id) =>
       connection.invoke("agent.setModel", chatId, provider, id),
+    connect: () => connection.invoke("agent.connect", chatId),
     onEvent: (listener) => {
       const off = connection.on("agent.event", (payload) => {
         if (payload.chatId === chatId) listener(payload.event);

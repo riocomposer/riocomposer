@@ -8,7 +8,7 @@ import type { SystemSection } from "../../../../common/agentPrompts";
 
 /**
  * The seam between the shared AgentHost and one agent backend (ADR 0031): pi,
- * Claude Code, Codex or OpenCode, chosen by `agent.backend`. A harness only
+ * Claude Code or Codex, chosen by `agent.backend`. A harness only
  * drives its agent loop and translates it into neutral messages and events;
  * state, the transcript, the tool registry and the UI contract are shared by
  * every harness, so the UI never knows which backend runs.
@@ -110,6 +110,12 @@ export type AgentHarness = {
   listSessions(): Promise<AgentSessionSummary[]>;
   listModels(): Promise<AgentModel[]>;
   setModel(provider: string, id: string): Promise<void>;
+  /**
+   * Helps the user give the backend a model it can run: pi logs in to a
+   * provider in Rio's dialogs; others check their own login and say how to
+   * log in. Reports through notices; throws when there is still no model.
+   */
+  connect(): Promise<void>;
   /** Re-reads the model endpoint and credentials, then reopens the current session. */
   reloadModels(): Promise<NeutralMessage[]>;
   dispose(): void;

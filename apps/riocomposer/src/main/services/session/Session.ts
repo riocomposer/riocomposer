@@ -462,6 +462,7 @@ export class Session {
         });
       },
 
+      "agent.connect": (chatId) => agent.get(chatId).connect(),
       "commands.host": () => this.commands.hostCommands(),
       "commands.run": (id, args, caller) => this.commands.run(id, args, caller),
 

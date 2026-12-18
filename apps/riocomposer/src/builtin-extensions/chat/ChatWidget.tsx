@@ -37,6 +37,9 @@ type Pending = {
   baseline: number;
 };
 
+/** The picker's last entry: sign in to a provider, or check the backend's login. */
+const CONNECT = "Connect a provider or log in…";
+
 /** A model as the picker lists it: its name, and whose it is. */
 const modelLabel = (model: AgentModel) => `${model.name} · ${model.provider}`;
 
@@ -205,15 +208,25 @@ export const ChatWidget = ({
 
   const pickModel = async () => {
     const models = await agent.listModels();
-    if (models.length === 0)
-      return ctx.notify(
-        state?.setupHint ?? "No models available. Set up the agent first.",
-        "error",
-      );
     const labels = models.map((m) => modelLabel(m));
-    const choice = await ctx.dialogs.select("Select model…", labels);
+    const choice = await ctx.dialogs.select("Select model…", [
+      ...labels,
+      CONNECT,
+    ]);
+    if (choice === CONNECT) return connect();
     const model = models[labels.indexOf(choice ?? "")];
     if (model) await agent.setModel(model.provider, model.id);
+  };
+
+  const connect = async () => {
+    try {
+      await ctx.activity.track("Connecting the agent", agent.connect());
+    } catch (error) {
+      ctx.notify(
+        error instanceof Error ? error.message : String(error),
+        "error",
+      );
+    }
   };
 
   if (!state) {
@@ -230,6 +243,7 @@ export const ChatWidget = ({
     return (
       <ModelSetup
         ctx={ctx}
+        onConnect={() => void connect()}
         backend={state.backend}
         hint={state.setupHint}
         error={state.error}

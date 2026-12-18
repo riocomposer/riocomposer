@@ -248,18 +248,6 @@ export const buildSettingsSchema = (input: SettingsSchemaInput): Schema => {
               executable: executable("codex"),
             },
           },
-          opencode: {
-            type: "object",
-            description: 'OpenCode (agent.backend "opencode").',
-            additionalProperties: false,
-            properties: {
-              model: backendModel(
-                "opencode",
-                "provider/model, e.g. openrouter/anthropic/claude-sonnet-4.",
-              ),
-              executable: executable("opencode"),
-            },
-          },
         },
       },
       mcp: {

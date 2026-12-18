@@ -87,6 +87,12 @@ export type AgentChatClient = {
   switchSession(path: string): Promise<void>;
   listModels(): Promise<AgentModel[]>;
   setModel(provider: string, id: string): Promise<void>;
+  /**
+   * Helps the user give the agent a model, in dialogs the backend drives: pi
+   * logs in to a provider (OpenRouter, OpenAI, …); Claude Code and Codex check
+   * their own login and say how to log in.
+   */
+  connect(): Promise<void>;
   onEvent(listener: (event: AgentEvent) => void): Disposable;
 };
 

@@ -24,9 +24,12 @@ const PATH = "/mcp";
 export type McpConnection = { url: string; token: string; pid: number };
 
 export type McpEndpointOptions = {
-  router: CommandRouter;
-  /** Where the connection file is written. */
-  file: string;
+  /** Serves Rio's gateway to agents outside the app; not needed with `createServer`. */
+  router?: CommandRouter;
+  /** Where the connection file is written; none for an endpoint Rio only hands to its own agent. */
+  file?: string;
+  /** The tools to serve; Rio's gateway for agents outside the app when unset. */
+  createServer?: () => McpServer;
   /** 0 picks a free port. */
   port?: number;
   version: string;
@@ -87,15 +90,16 @@ export class McpEndpoint {
       token,
       pid: process.pid,
     };
-    const temporary = `${this.options.file}.${process.pid}.tmp`;
-    await writeFile(
-      temporary,
-      `${JSON.stringify(this.connection, null, 2)}\n`,
-      {
-        mode: 0o600,
-      },
-    );
-    await rename(temporary, this.options.file);
+    const { file } = this.options;
+    if (file) {
+      const temporary = `${file}.${process.pid}.tmp`;
+      await writeFile(
+        temporary,
+        `${JSON.stringify(this.connection, null, 2)}\n`,
+        { mode: 0o600 },
+      );
+      await rename(temporary, file);
+    }
     return this.connection;
   }
 
@@ -104,7 +108,7 @@ export class McpEndpoint {
     this.server = undefined;
     this.connection = undefined;
     if (!server) return;
-    await rm(this.options.file, { force: true });
+    if (this.options.file) await rm(this.options.file, { force: true });
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
@@ -131,7 +135,7 @@ export class McpEndpoint {
       return this.refuse(res, 401, "Missing or wrong token.");
 
     // Stateless: a fresh server and transport per request, nothing to clean up.
-    const mcp = this.createServer();
+    const mcp = this.options.createServer?.() ?? this.createServer();
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
     });
@@ -153,7 +157,9 @@ export class McpEndpoint {
   }
 
   private createServer(): McpServer {
-    const gateway = createGateway(this.options.router, {
+    const { router } = this.options;
+    if (!router) throw new Error("The MCP endpoint has no tools to serve");
+    const gateway = createGateway(router, {
       kind: "agent",
       agent: "mcp",
     });

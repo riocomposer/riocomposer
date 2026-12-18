@@ -27,6 +27,7 @@ const createFakeHarness = (history: NeutralMessage[] = []) => {
     listSessions: vi.fn(async () => []),
     listModels: vi.fn(async () => []),
     setModel: vi.fn(async () => undefined),
+    connect: vi.fn(async () => undefined),
     setSystemSections: vi.fn(),
     reloadModels: vi.fn(async () => history),
     dispose: vi.fn(),

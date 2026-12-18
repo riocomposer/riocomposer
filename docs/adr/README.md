@@ -34,3 +34,4 @@ One file per decision, numbered, never rewritten. A changed decision gets a new 
 | [0028](0028-html-modules-and-the-html-host.md) | HTML modules are pages in `modules/`, drawn in a host page on the file protocol | Proposed |
 | [0029](0029-claude-code-drives-the-app.md) | Claude Code drives the running app like a person, through the debugging port | Proposed |
 | [0030](0030-one-command-router.md) | One command definition, one router in the main process, every surface an adapter | Proposed |
+| [0031](0031-agent-backends.md) | The chat runs on one of three agent backends; the UI knows none of them | Proposed |

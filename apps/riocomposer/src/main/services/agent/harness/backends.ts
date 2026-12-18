@@ -1,6 +1,5 @@
 import { join } from "node:path";
 import {
-  AGENT_BACKENDS,
   type AgentBackendId,
   DEFAULT_AGENT_BACKEND,
 } from "../../../../common/agentBackends";
@@ -8,6 +7,7 @@ import type { Settings } from "../../../../common/host-contract";
 import type { ModelAccess } from "../ModelAccess";
 import type { AgentDialogs, AgentHarness, HarnessEvent } from "./AgentHarness";
 import { ClaudeCodeHarness } from "./claude-code/ClaudeCodeHarness";
+import { CodexHarness } from "./codex/CodexHarness";
 import { PiHarness } from "./pi/PiHarness";
 
 /** What every backend is built from. */
@@ -69,17 +69,19 @@ const BACKENDS: Record<AgentBackendId, Backend> = {
     }),
   },
   codex: {
-    create: () => unavailable("codex"),
+    create: (c) => {
+      const options = c.settings.agent.codex ?? {};
+      return new CodexHarness({
+        threadsDir: join(c.agentDir, "codex"),
+        systemPrompt: c.systemPrompt,
+        model: options.model,
+        executable: options.executable,
+        emit: c.emit,
+      });
+    },
     saveModel: (agent, model) => ({
       ...agent,
       codex: { ...agent.codex, model: model.id },
-    }),
-  },
-  opencode: {
-    create: () => unavailable("opencode"),
-    saveModel: (agent, model) => ({
-      ...agent,
-      opencode: { ...agent.opencode, model: `${model.provider}/${model.id}` },
     }),
   },
 };
@@ -98,29 +100,3 @@ export const saveModel = (
   model: { provider: string; id: string },
 ): Settings["agent"] =>
   BACKENDS[backendId(settings)].saveModel(settings.agent, model);
-
-const unavailable = (id: AgentBackendId): AgentHarness => {
-  const name = AGENT_BACKENDS.find((b) => b.id === id)?.name ?? id;
-  const fail = async (): Promise<never> => {
-    throw new Error(`${name} is not supported yet.`);
-  };
-  return {
-    id,
-    name,
-    setupHint: `${name} is not supported yet. Set agent.backend to "pi" or "claude-code" in Settings.`,
-    capabilities: { steer: false },
-    start: fail,
-    openSession: fail,
-    send: fail,
-    abort: async () => {},
-    isRunning: () => false,
-    setSystemSections: () => {},
-    setTools: async () => {},
-    describe: () => ({}),
-    listSessions: async () => [],
-    listModels: async () => [],
-    setModel: fail,
-    reloadModels: fail,
-    dispose: () => {},
-  };
-};

@@ -139,6 +139,12 @@ export class AgentHost {
     this.syncState();
   }
 
+  async connect(): Promise<void> {
+    await this.harness.connect();
+    if (this.sessionOpen) this.syncState();
+    else await this.start();
+  }
+
   async reloadModels(): Promise<void> {
     if (this.harness.isRunning()) {
       throw new Error("Wait for the current run to finish first");

@@ -119,12 +119,7 @@ describe("the settings schema and the settings the app writes", () => {
 
   it("allows every agent backend and their options, and only their models where they belong", () => {
     const agent = schema.properties.agent.properties;
-    expect(agent.backend.enum).toEqual([
-      "pi",
-      "claude-code",
-      "codex",
-      "opencode",
-    ]);
+    expect(agent.backend.enum).toEqual(["pi", "claude-code", "codex"]);
     expect(
       missingFrom(
         schema,
@@ -137,7 +132,6 @@ describe("the settings schema and the settings the app writes", () => {
               executable: "/x/claude",
             },
             codex: { model: "gpt-5", executable: "/x/codex" },
-            opencode: { model: "openrouter/anthropic/claude-sonnet-4" },
           },
         },
         "settings",

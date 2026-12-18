@@ -6,7 +6,7 @@ const SRC = join(__dirname, "../../../..");
 
 /** Anything that would tie the UI to one agent backend (ADR 0031). */
 const BACKEND_IMPORT =
-  /from\s+["'](?:[^"']*\/services\/agent\/[^"']*|@earendil-works\/[^"']*|@anthropic-ai\/claude-agent-sdk[^"']*|@openai\/codex-sdk[^"']*|@opencode-ai\/[^"']*)["']/;
+  /from\s+["'](?:[^"']*\/services\/agent\/[^"']*|@earendil-works\/[^"']*|@anthropic-ai\/claude-agent-sdk[^"']*|@openai\/codex-sdk[^"']*)["']/;
 
 const files = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

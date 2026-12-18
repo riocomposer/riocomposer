@@ -1,8 +1,9 @@
 import type { UiContext } from "@riocomposer/sdk";
-import { Button, Callout } from "@riocomposer/ui";
+import { Button, ButtonBar, Callout } from "@riocomposer/ui";
 
 export type ModelSetupProps = {
   ctx: UiContext;
+  onConnect: () => void;
   /** The backend that runs the chats, e.g. "Claude Code". */
   backend?: string;
   /** What to do, as the backend says. */
@@ -10,7 +11,13 @@ export type ModelSetupProps = {
   error?: string;
 };
 
-export const ModelSetup = ({ ctx, backend, hint, error }: ModelSetupProps) => (
+export const ModelSetup = ({
+  ctx,
+  onConnect,
+  backend,
+  hint,
+  error,
+}: ModelSetupProps) => (
   <div className="flex h-full justify-center overflow-auto p-6">
     <div className="flex w-full max-w-md flex-col gap-4">
       <div>
@@ -27,11 +34,14 @@ export const ModelSetup = ({ ctx, backend, hint, error }: ModelSetupProps) => (
         </p>
       </div>
       {error && <Callout variant="danger">{error}</Callout>}
-      <Button
-        onClick={() => void ctx.commands.execute("workbench.openSettings")}
-      >
-        Open Settings
-      </Button>
+      <ButtonBar>
+        <Button onClick={onConnect}>Connect…</Button>
+        <Button
+          onClick={() => void ctx.commands.execute("workbench.openSettings")}
+        >
+          Open Settings
+        </Button>
+      </ButtonBar>
     </div>
   </div>
 );

@@ -1,5 +1,6 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Provider } from "@earendil-works/pi-ai";
 import {
   type AgentSession,
   createAgentSession,
@@ -188,7 +189,97 @@ export class PiHarness implements AgentHarness {
       provider: m.provider,
       id: m.id,
       name: m.name ?? m.id,
+      backend: this.id,
     }));
+  }
+
+  /**
+   * Connects one of pi's providers in Rio's dialogs: pick it, pick how to sign
+   * in, then pi's own login asks for keys and codes. Claude subscriptions are
+   * left to the Claude Code backend (ADR 0031).
+   */
+  async connect(): Promise<void> {
+    const runtime = this.modelRuntime;
+    if (!runtime) throw new HarnessNotReadyError();
+    const { dialogs } = this.options;
+    const providers = runtime
+      .getProviders()
+      .map((provider) => ({
+        provider,
+        methods: loginMethods(provider),
+        connected: runtime.getProviderAuthStatus(provider.id).configured,
+      }))
+      .filter((p) => p.methods.length > 0)
+      .sort(
+        (a, b) =>
+          Number(b.connected) - Number(a.connected) ||
+          a.provider.name.localeCompare(b.provider.name),
+      );
+    const labels = providers.map(
+      (p) => `${p.provider.name}${p.connected ? " (connected)" : ""}`,
+    );
+    const choice = await dialogs.select("Connect a provider…", labels);
+    const picked = providers[labels.indexOf(choice ?? "")];
+    if (!picked) return;
+    const { methods } = picked;
+    const methodLabel =
+      methods.length === 1
+        ? methods[0]?.label
+        : await dialogs.select(
+            `Sign in to ${picked.provider.name}`,
+            methods.map((m) => m.label),
+          );
+    const method = methods.find((m) => m.label === methodLabel);
+    if (!method) return;
+    const controller = new AbortController();
+    try {
+      await runtime.login(picked.provider.id, method.type, {
+        signal: controller.signal,
+        prompt: async (prompt) => {
+          if (prompt.type === "select") {
+            const label = await dialogs.select(
+              prompt.message,
+              prompt.options.map((o) => o.label),
+            );
+            const id = prompt.options.find((o) => o.label === label)?.id;
+            if (id === undefined) throw new Error("Cancelled");
+            return id;
+          }
+          const value = await dialogs.input(prompt.message, {
+            placeholder: prompt.placeholder,
+            secret: prompt.type === "secret",
+            signal: prompt.signal,
+          });
+          if (value === undefined) throw new Error("Cancelled");
+          return value;
+        },
+        notify: (event) => {
+          if (event.type === "auth_url") {
+            dialogs.openExternal(event.url);
+            dialogs.notify(
+              event.instructions ??
+                `Finish signing in to ${picked.provider.name} in your browser.`,
+              "info",
+            );
+          } else if (event.type === "device_code") {
+            dialogs.openExternal(event.verificationUri);
+            dialogs.notify(
+              `Enter the code ${event.userCode} at ${event.verificationUri}`,
+              "info",
+            );
+          } else if (event.type === "info") {
+            dialogs.notify(event.message, "info");
+          }
+        },
+      });
+    } catch (error) {
+      controller.abort();
+      if (error instanceof Error && error.message === "Cancelled") return;
+      throw error;
+    }
+    dialogs.notify(`Connected ${picked.provider.name}.`, "info");
+    void runtime.refresh().catch(() => {});
+    await this.ensureUsableModel();
   }
 
   async setModel(provider: string, id: string): Promise<void> {
@@ -355,6 +446,8 @@ export class PiHarness implements AgentHarness {
       authPath: join(agentDir, "auth.json"),
       modelsPath,
     });
+    // Live catalogs (OpenRouter's, for one) update in the background, as in pi's own picker.
+    void this.modelRuntime.refresh().catch(() => {});
   }
 
   /** pi defaults to a model even without credentials; prefer one that can actually run. */
@@ -382,3 +475,23 @@ export class PiHarness implements AgentHarness {
     return this.session;
   }
 }
+
+/** How a provider can be signed in to from Rio; Claude subscriptions are left out (ADR 0031). */
+export const loginMethods = (
+  provider: Provider,
+): { type: "api_key" | "oauth"; label: string }[] => [
+  ...(provider.auth.oauth &&
+  !(provider.auth.oauth.isSubscription && provider.id === ENDPOINT_PROVIDER)
+    ? [
+        {
+          type: "oauth" as const,
+          label:
+            provider.auth.oauth.loginLabel ??
+            `Sign in (${provider.auth.oauth.name})`,
+        },
+      ]
+    : []),
+  ...(provider.auth.apiKey?.login
+    ? [{ type: "api_key" as const, label: provider.auth.apiKey.name }]
+    : []),
+];

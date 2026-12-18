@@ -60,7 +60,6 @@ export type Settings = {
       executable?: string;
     };
     codex?: { model?: string; executable?: string };
-    opencode?: { model?: string; executable?: string };
   };
   /** Rio's commands for agents outside the app, such as Claude Code, over MCP on 127.0.0.1 (ADR 0030). */
   mcp?: { enabled?: boolean; port?: number };
@@ -128,6 +127,7 @@ export type HostMethods = {
   "agent.switchSession": (chatId: string, path: string) => void;
   "agent.listModels": () => AgentModel[];
   "agent.setModel": (chatId: string, provider: string, id: string) => void;
+  "agent.connect": (chatId: string) => void;
 
   /** Calls a method registered by a built-in's host half. */
   "extensions.call": (
