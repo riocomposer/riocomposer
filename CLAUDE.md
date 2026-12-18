@@ -28,6 +28,10 @@ The foundations live in `packages/ui` (`@riocomposer/ui`: theming, commands, key
 - **Every control has a role and an accessible name** that a person would use ("title", "Edit saturation", "Track html"). Name new controls; never make a test reach for CSS or coordinates.
 - **Async work the screen waits on reports itself** through `ctx.activity.track(label, promise)` (or `begin` for ongoing work like playback). Host calls are counted already. Otherwise screenshots and tests look too early.
 
+## Git
+
+**Work on `main` and commit there. Do not create branches** (or worktrees) unless the user asks for one. The same goes for `../riocomposer-examples`. Pushing is still only when the user asks.
+
 ## Daily commands
 
 - `npm run typecheck` — TypeScript across all packages.
