@@ -64,9 +64,6 @@ export const bundledClaude = (): string | undefined =>
     `@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}/claude`,
   );
 
-const capitalize = (text: string) =>
-  text.charAt(0).toUpperCase() + text.slice(1);
-
 const info = (id: string) => {
   const backend = AGENT_BACKENDS.find((b) => b.id === id);
   if (!backend) throw new Error(`Unknown backend ${id}`);
@@ -88,7 +85,7 @@ const claudeStatus = async (
     return {
       ...base,
       state: "ready",
-      summary: "Logged in · Anthropic API key",
+      summary: "Using an Anthropic API key",
       steps: [],
     };
   }
@@ -116,9 +113,7 @@ const claudeStatus = async (
       return {
         ...base,
         state: "ready",
-        summary: auth.subscriptionType
-          ? `Logged in · Claude ${capitalize(auth.subscriptionType)} plan`
-          : "Logged in",
+        summary: "Logged in",
         steps: [],
       };
     }
@@ -159,12 +154,11 @@ const codexStatus = async (
     };
   }
   const login = await runCommand(file, ["login", "status"]);
-  const how = /using (.+?)\.?$/i.exec(login.stdout)?.[1];
   if (login.code === 0) {
     return {
       ...base,
       state: "ready",
-      summary: how ? `Logged in · ${how}` : "Logged in",
+      summary: "Logged in",
       steps: [],
     };
   }
