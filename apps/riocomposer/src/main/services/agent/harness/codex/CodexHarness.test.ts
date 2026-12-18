@@ -11,6 +11,7 @@ type Run = {
   options: Record<string, unknown>;
   thread?: string;
   input: unknown;
+  threadOptions?: Record<string, unknown>;
 };
 
 /** Codex, faked: every turn answers `re: <text>` on thread "th1". */
@@ -28,16 +29,21 @@ const fakeCodex = (
   const sdk: CodexSdk = {
     Codex: class {
       constructor(private readonly options: Record<string, unknown>) {}
-      startThread() {
-        return this.thread(undefined);
+      startThread(threadOptions?: Record<string, unknown>) {
+        return this.thread(undefined, threadOptions);
       }
-      resumeThread(id: string) {
-        return this.thread(id);
+      resumeThread(id: string, threadOptions?: Record<string, unknown>) {
+        return this.thread(id, threadOptions);
       }
-      thread(id: string | undefined) {
+      thread(id: string | undefined, threadOptions?: Record<string, unknown>) {
         return {
           runStreamed: async (input: unknown) => {
-            runs.push({ options: this.options, thread: id, input });
+            runs.push({
+              options: this.options,
+              thread: id,
+              input,
+              threadOptions,
+            });
             const text = Array.isArray(input)
               ? (input[0] as { text: string }).text
               : String(input);
@@ -111,6 +117,7 @@ describe("CodexHarness", () => {
         rio: {
           url: "http://127.0.0.1:1/mcp",
           bearer_token_env_var: "RIO_AGENT_MCP_TOKEN",
+          default_tools_approval_mode: "approve",
         },
       },
     });
@@ -191,5 +198,36 @@ describe("CodexHarness", () => {
       message: { error: expect.stringContaining("codex login") },
     });
     expect(harness.isRunning()).toBe(false);
+  });
+
+  it("runs the best model this login lists, not Codex's stale configured default", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "rio-codex-"));
+    const fake = fakeCodex(() => [
+      { type: "thread.started", thread_id: "th5" },
+      { type: "turn.completed", usage: {} },
+    ]);
+    const harness = new CodexHarness({
+      threadsDir: join(dir, "codex"),
+      systemPrompt: "x",
+      model: "gpt-5.1-codex",
+      codexConfigFile: join(dir, "none.toml"),
+      emit: () => {},
+      loadSdk: async () => fake.sdk,
+      loadCatalog: async () => [
+        { id: "gpt-6.3-astra", name: "GPT-6.3-Astra" },
+        { id: "gpt-6.2-sol", name: "GPT-6.2-Sol" },
+      ],
+      serveTools: async () => ({ url: "u", token: "t", stop: async () => {} }),
+    });
+    await harness.start({ kind: "new" });
+    expect((await harness.listModels()).map((m) => m.id)).toEqual([
+      "gpt-6.3-astra",
+      "gpt-6.2-sol",
+    ]);
+    expect(harness.describe().model?.name).toBe("GPT-6.3-Astra");
+    await harness.send("hi", undefined, "start");
+    expect(fake.runs[0]?.threadOptions?.model).toBe("gpt-6.3-astra");
+    await harness.setModel("openai", "gpt-6.2-sol");
+    expect(harness.describe().model?.id).toBe("gpt-6.2-sol");
   });
 });

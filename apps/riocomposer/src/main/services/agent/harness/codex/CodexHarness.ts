@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -21,6 +22,7 @@ import type {
   SessionRef,
 } from "../AgentHarness";
 import { jsonSchemaToShape, runAgentTool } from "../agentTools";
+import { bundledCodex } from "../backendStatus";
 import { sectionTag } from "../systemSections";
 import { type CodexEvent, CodexTurn } from "./codexEvents";
 
@@ -57,11 +59,46 @@ export type CodexHarnessOptions = {
   emit: (event: HarnessEvent) => void;
   log?: (line: string) => void;
   loadSdk?: () => Promise<CodexSdk>;
+  /** The models this Codex login can use, best first; tests replace it. */
+  loadCatalog?: (executable?: string) => Promise<CodexModel[]>;
   /** Serves the tools to Codex; tests replace it. */
   serveTools?: (
     createServer: () => McpServer,
   ) => Promise<{ url: string; token: string; stop(): Promise<void> }>;
 };
+
+export type CodexModel = { id: string; name: string };
+
+/** What `codex debug models` lists for the login, without the hidden ones. */
+export const codexCatalog = (executable?: string): Promise<CodexModel[]> =>
+  new Promise((resolve) => {
+    execFile(
+      executable ?? bundledCodex() ?? "codex",
+      ["debug", "models"],
+      { timeout: 15_000, maxBuffer: 16 * 1024 * 1024 },
+      (error, stdout) => {
+        if (error) return resolve([]);
+        try {
+          const parsed = JSON.parse(String(stdout)) as {
+            models?: {
+              slug: string;
+              display_name?: string;
+              visibility?: string;
+              priority?: number;
+            }[];
+          };
+          resolve(
+            (parsed.models ?? [])
+              .filter((m) => m.visibility === "list")
+              .sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0))
+              .map((m) => ({ id: m.slug, name: m.display_name ?? m.slug })),
+          );
+        } catch {
+          resolve([]);
+        }
+      },
+    );
+  });
 
 type ThreadRecord = {
   id: string;
@@ -72,6 +109,7 @@ type ThreadRecord = {
 const SERVER = "rio";
 const TOKEN_ENV = "RIO_AGENT_MCP_TOKEN";
 const DEFAULT_MODEL = "default";
+const FALLBACK_NAME = "Codex's default";
 
 type Pending = { text: string; images?: ChatImage[] };
 
@@ -109,7 +147,24 @@ export class CodexHarness implements AgentHarness {
   async start(ref: SessionRef = { kind: "recent" }): Promise<NeutralMessage[]> {
     const load = this.options.loadSdk ?? defaultLoadSdk;
     this.sdk = await load();
+    await this.loadCatalog();
     return this.openSession(ref);
+  }
+
+  private catalog: CodexModel[] = [];
+
+  private async loadCatalog(): Promise<void> {
+    if (this.catalog.length > 0) return;
+    const load = this.options.loadCatalog ?? codexCatalog;
+    this.catalog = await load(this.options.executable).catch(() => []);
+  }
+
+  /** The model to run: the one picked if this login lists it, else the best one listed, else Codex's own choice. */
+  private effectiveModel(): string | undefined {
+    if (this.model && this.catalog.some((m) => m.id === this.model)) {
+      return this.model;
+    }
+    return this.catalog[0]?.id ?? this.model;
   }
 
   async openSession(ref: SessionRef): Promise<NeutralMessage[]> {
@@ -175,7 +230,7 @@ export class CodexHarness implements AgentHarness {
   }
 
   describe(): HarnessSessionInfo {
-    const id = this.model ?? DEFAULT_MODEL;
+    const id = this.effectiveModel() ?? DEFAULT_MODEL;
     return {
       sessionId: this.threadId,
       sessionFile: this.threadId,
@@ -194,11 +249,9 @@ export class CodexHarness implements AgentHarness {
   }
 
   async listModels(): Promise<AgentModel[]> {
-    const ids = [
-      DEFAULT_MODEL,
-      ...(this.model && this.model !== DEFAULT_MODEL ? [this.model] : []),
-    ];
-    return ids.map((id) => this.modelInfo(id));
+    await this.loadCatalog();
+    if (this.catalog.length === 0) return [this.modelInfo(DEFAULT_MODEL)];
+    return this.catalog.map((m) => this.modelInfo(m.id));
   }
 
   async setModel(_provider: string, id: string): Promise<void> {
@@ -221,7 +274,9 @@ export class CodexHarness implements AgentHarness {
     return {
       provider: "openai",
       id,
-      name: id === DEFAULT_MODEL ? "Codex's default" : id,
+      name:
+        this.catalog.find((m) => m.id === id)?.name ??
+        (id === DEFAULT_MODEL ? FALLBACK_NAME : id),
       backend: this.id,
     };
   }
@@ -255,7 +310,11 @@ export class CodexHarness implements AgentHarness {
           developer_instructions: this.instructions(),
           mcp_servers: {
             ...this.disabledUserServers(),
-            [SERVER]: { url: endpoint.url, bearer_token_env_var: TOKEN_ENV },
+            [SERVER]: {
+              url: endpoint.url,
+              bearer_token_env_var: TOKEN_ENV,
+              default_tools_approval_mode: "approve",
+            },
           },
         },
       });
@@ -265,7 +324,7 @@ export class CodexHarness implements AgentHarness {
         sandboxMode: "read-only",
         approvalPolicy: "never",
         webSearchMode: "disabled",
-        ...(this.model ? { model: this.model } : {}),
+        ...(this.effectiveModel() ? { model: this.effectiveModel() } : {}),
       };
       const thread = this.threadId
         ? codex.resumeThread(this.threadId, threadOptions)
