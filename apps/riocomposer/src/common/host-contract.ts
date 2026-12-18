@@ -4,6 +4,7 @@ import type {
   CommandSummary,
 } from "@riocomposer/core";
 import type {
+  AgentBackendStatus,
   AgentEvent,
   AgentModel,
   AgentSessionSummary,
@@ -128,6 +129,11 @@ export type HostMethods = {
   "agent.listModels": () => AgentModel[];
   "agent.setModel": (chatId: string, provider: string, id: string) => void;
   "agent.connect": (chatId: string) => void;
+  "agent.backends": () => {
+    current: string;
+    backends: AgentBackendStatus[];
+  };
+  "agent.selectBackend": (id: string) => void;
 
   /** Calls a method registered by a built-in's host half. */
   "extensions.call": (

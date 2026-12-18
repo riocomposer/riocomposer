@@ -74,6 +74,21 @@ export type AgentEvent =
       level: "info" | "warning" | "error";
     };
 
+/** One thing to do to get an agent working, with the command to run if there is one. */
+export type AgentSetupStep = { text: string; command?: string };
+
+/** An agent Rio can run its chats on, and whether it is ready (ADR 0031). */
+export type AgentBackendStatus = {
+  id: string;
+  name: string;
+  description: string;
+  state: "ready" | "needs-setup" | "unavailable";
+  /** One line under the name: "Claude Pro plan", "Not logged in", "Installed, but won't start". */
+  summary: string;
+  /** What to do when it is not ready. */
+  steps: AgentSetupStep[];
+};
+
 export type AgentChatClient = {
   getState(): Promise<AgentState>;
   getMessages(): Promise<ChatMessage[]>;
@@ -101,6 +116,10 @@ export type AgentClient = {
   /** The conversation behind one tab of the agent panel. */
   chat(chatId: string): AgentChatClient;
   listModels(): Promise<AgentModel[]>;
+  /** Every agent that can run the chats, checked now, and which one does. */
+  listBackends(): Promise<{ current: string; backends: AgentBackendStatus[] }>;
+  /** Makes an agent run the chats; they reopen on it. */
+  selectBackend(id: string): Promise<void>;
 };
 
 export type AgentChatTab = {

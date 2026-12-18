@@ -1,4 +1,5 @@
 import {
+  type AgentBackendStatus,
   type AgentModel,
   type ChatImage,
   type ChatMessage,
@@ -69,6 +70,11 @@ export const ChatWidget = ({
   const { state, messages } = useAgent(agent);
   const [input, setInput] = useState("");
   const [pending, setPending] = useState<Pending | undefined>();
+  const [backends, setBackends] = useState<{
+    current: string;
+    backends: AgentBackendStatus[];
+  }>();
+  const [setupId, setSetupId] = useState<string>();
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const stickToBottom = useRef(true);
@@ -191,6 +197,14 @@ export const ChatWidget = ({
     if (first) void sendRef.current(first);
   }, [ready, ctx, chatId]);
 
+  const failing =
+    state?.status === "error" ||
+    (!!state && !state.model && state.status !== "starting");
+  useEffect(() => {
+    if (!failing) return;
+    void ctx.agent.listBackends().then(setBackends);
+  }, [failing, ctx]);
+
   const pickSession = async () => {
     const sessions = await agent.listSessions();
     if (sessions.length === 0) return ctx.notify("No previous sessions.");
@@ -229,6 +243,47 @@ export const ChatWidget = ({
     }
   };
 
+  const refreshBackends = async () => {
+    const result = await ctx.agent.listBackends();
+    setBackends(result);
+    return result;
+  };
+
+  const pickBackend = async () => {
+    const { current, backends: list } = await ctx.activity.track(
+      "Checking the agents",
+      refreshBackends(),
+    );
+    const choice = await ctx.dialogs.pick(
+      "Select agent…",
+      list.map((b) => ({
+        id: b.id,
+        label: b.id === current ? `${b.name} ✓` : b.name,
+        subtitle: b.summary,
+      })),
+    );
+    const picked = list.find((b) => b.id === choice?.id);
+    if (!picked || picked.id === current) return;
+    if (picked.state === "ready") {
+      await ctx.agent.selectBackend(picked.id);
+      return;
+    }
+    setSetupId(picked.id);
+  };
+
+  const checkSetup = async () => {
+    const result = await ctx.activity.track(
+      "Checking the agent",
+      refreshBackends(),
+    );
+    const target = setupId ?? result.current;
+    const status = result.backends.find((b) => b.id === target);
+    if (status?.state !== "ready") return;
+    setSetupId(undefined);
+    if (target === result.current) await connect();
+    else await ctx.agent.selectBackend(target);
+  };
+
   if (!state) {
     return (
       <div className="flex h-full items-center justify-center">
@@ -236,17 +291,26 @@ export const ChatWidget = ({
       </div>
     );
   }
-  if (
-    state.status === "error" ||
-    (!state.model && state.status !== "starting")
-  ) {
+  if (setupId || failing) {
+    const target = setupId ?? backends?.current;
+    const status = backends?.backends.find((b) => b.id === target);
+    const forCurrent = !setupId || setupId === backends?.current;
     return (
       <ModelSetup
-        ctx={ctx}
-        onConnect={() => void connect()}
+        status={status}
         backend={state.backend}
-        hint={state.setupHint}
-        error={state.error}
+        hint={forCurrent ? state.setupHint : undefined}
+        error={forCurrent ? state.error : undefined}
+        onCheck={() => void checkSetup()}
+        onConnect={
+          forCurrent && state.backend === "pi"
+            ? () => void connect()
+            : undefined
+        }
+        onSwitch={() => {
+          setSetupId(undefined);
+          void pickBackend();
+        }}
       />
     );
   }
@@ -375,10 +439,19 @@ export const ChatWidget = ({
           <button
             type="button"
             className="cursor-pointer truncate rounded px-1.5 py-0.5 hover:bg-muted hover:text-foreground"
+            title="Change agent"
+            aria-label="Agent"
+            onClick={() => void pickBackend()}
+          >
+            {state.backend}
+          </button>
+          <button
+            type="button"
+            className="cursor-pointer truncate rounded px-1.5 py-0.5 hover:bg-muted hover:text-foreground"
             title="Change model"
+            aria-label="Model"
             onClick={() => void pickModel()}
           >
-            {state.backend && `${state.backend} · `}
             {state.model ? state.model.name : "no model"}
           </button>
           <div className="flex-1" />

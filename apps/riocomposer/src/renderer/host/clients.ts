@@ -78,6 +78,8 @@ export const createFileSystemClient = (
 
 export const createAgentClient = (connection: HostConnection): AgentClient => ({
   listModels: () => connection.invoke("agent.listModels"),
+  listBackends: () => connection.invoke("agent.backends"),
+  selectBackend: (id) => connection.invoke("agent.selectBackend", id),
   chat: (chatId) => ({
     getState: () => connection.invoke("agent.getState", chatId),
     getMessages: () => connection.invoke("agent.getMessages", chatId),

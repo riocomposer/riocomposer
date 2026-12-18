@@ -92,6 +92,8 @@ export const createUiContext = (
     },
     agent: {
       listModels: () => workbench.agent.listModels(),
+      listBackends: () => workbench.agent.listBackends(),
+      selectBackend: (id) => workbench.agent.selectBackend(id),
       chat: (chatId) => ({
         ...workbench.agent.chat(chatId),
         onEvent: (listener) =>

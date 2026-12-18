@@ -16,6 +16,7 @@ import {
 } from "electron";
 import { builtinHostExtensions } from "../../../builtin-extensions/host";
 import { BUILTIN_EXTENSIONS } from "../../../builtin-extensions/manifest";
+import type { AgentBackendId } from "../../../common/agentBackends";
 import { MAIN_CHAT } from "../../../common/agentChats";
 import type { Settings } from "../../../common/host-contract";
 import { automation } from "../../automation";
@@ -24,6 +25,7 @@ import { createElectronTransport } from "../../rpc/electronTransport";
 import { HostServer } from "../../rpc/HostServer";
 import { AgentHost } from "../agent/AgentHost";
 import { AgentPool } from "../agent/AgentPool";
+import { checkBackends } from "../agent/harness/backendStatus";
 import { backendId, createHarness, saveModel } from "../agent/harness/backends";
 import { ModelAccess } from "../agent/ModelAccess";
 import { createRiocomposerTools } from "../agent/riocomposerTools";
@@ -462,6 +464,16 @@ export class Session {
         });
       },
 
+      "agent.backends": async () => ({
+        current: backendId(settings.get()),
+        backends: await checkBackends(settings.get()),
+      }),
+      "agent.selectBackend": async (id) => {
+        const current = settings.get().agent ?? {};
+        await settings.update({
+          agent: { ...current, backend: id as AgentBackendId },
+        });
+      },
       "agent.connect": (chatId) => agent.get(chatId).connect(),
       "commands.host": () => this.commands.hostCommands(),
       "commands.run": (id, args, caller) => this.commands.run(id, args, caller),

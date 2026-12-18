@@ -1,4 +1,5 @@
 export type {
+  AgentBackendStatus,
   AgentChatClient,
   AgentChatsApi,
   AgentChatTab,
@@ -6,6 +7,7 @@ export type {
   AgentEvent,
   AgentModel,
   AgentSessionSummary,
+  AgentSetupStep,
   AgentState,
   ChatImage,
   ChatMessage,
