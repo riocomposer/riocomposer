@@ -173,7 +173,8 @@ export class AgentHost {
         this.setState({ status: "running" });
         break;
       case "run_settled":
-        this.setState({ status: "idle" });
+        // Some backends assign their session id on the first turn.
+        this.syncState("idle");
         void this.applyPendingToolChanges();
         break;
       case "notice":
@@ -187,6 +188,8 @@ export class AgentHost {
   }
 
   private async openSession(ref: SessionRef): Promise<void> {
+    if (this.harness.isRunning())
+      throw new Error("Stop the agent before changing sessions.");
     this.sessionOpened(await this.harness.openSession(ref));
     // Tools registered while the session was being opened are applied now.
     await this.applyPendingToolChanges();

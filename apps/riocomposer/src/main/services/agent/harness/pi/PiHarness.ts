@@ -309,6 +309,7 @@ export class PiHarness implements AgentHarness {
         )
       : undefined;
     const { session } = await createAgentSession({
+      noTools: "builtin",
       cwd: this.options.cwd,
       agentDir: this.options.agentDir,
       modelRuntime: this.modelRuntime,

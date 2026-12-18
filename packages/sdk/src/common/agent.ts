@@ -111,7 +111,7 @@ export type AgentChatClient = {
   onEvent(listener: (event: AgentEvent) => void): Disposable;
 };
 
-/** Every conversation with the agent is a chat, a tab in the agent panel; they run in parallel. */
+/** Chat uses a stable client across new and restored sessions. */
 export type AgentClient = {
   /** The conversation behind one tab of the agent panel. */
   chat(chatId: string): AgentChatClient;
@@ -130,14 +130,14 @@ export type AgentChatTab = {
 
 export type AgentChatsApi = {
   /**
-   * Opens a new chat tab with its own conversation, shows the panel and focuses
+   * Starts a new session in the existing Chat widget, shows the panel and focuses
    * the input. With `message`, that first message is sent as soon as the agent
    * is ready. Returns the chat id.
    */
   open(options?: { title?: string; message?: string }): string;
   /** The first message a chat was opened with, once: the chat sends it. */
   takeInitialMessage(chatId: string): string | undefined;
-  /** Closes a tab and ends its conversation (the last tab cannot be closed). */
+  /** Retained for compatibility. The single Chat widget stays open. */
   close(chatId: string): void;
   activate(chatId: string): void;
   /** The tab being shown. */

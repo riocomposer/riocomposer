@@ -11,6 +11,7 @@ import {
 import { memo, useState } from "react";
 import { splitPrompts } from "../../common/agentPrompts";
 import { toDataUrl } from "./images";
+import { partGap } from "./spacing";
 
 export const Message = memo(({ message }: { message: ChatMessage }) => {
   if (message.role === "user") {
@@ -56,13 +57,20 @@ export const Message = memo(({ message }: { message: ChatMessage }) => {
       {message.parts.map((part, index) => (
         <div
           key={part.type === "toolCall" ? part.toolCallId : index}
-          className={partGap(message.parts[index - 1], part)}
+          className={
+            index ? partGap(message.parts[index - 1], part) : undefined
+          }
         >
           <Part part={part} />
         </div>
       ))}
       {message.error && (
-        <div className="mt-4 flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive text-sm">
+        <div
+          className={cn(
+            "flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive text-sm",
+            message.parts.length > 0 && "mt-4",
+          )}
+        >
           <CircleAlert size={16} className="mt-0.5 shrink-0" />
           <span className="selectable whitespace-pre-wrap">
             {message.error}
@@ -72,13 +80,6 @@ export const Message = memo(({ message }: { message: ChatMessage }) => {
     </div>
   );
 });
-
-const isActivity = (part: ChatPart | undefined) =>
-  part?.type === "toolCall" || part?.type === "thinking";
-
-/** Steps the agent takes sit close together; prose gets room around it. */
-const partGap = (previous: ChatPart | undefined, part: ChatPart) =>
-  !previous ? "" : isActivity(previous) && isActivity(part) ? "mt-2" : "mt-4";
 
 const Part = ({ part }: { part: ChatPart }) => {
   if (part.type === "text")
@@ -132,6 +133,8 @@ const Thinking = ({ text }: { text: string }) => {
 const summarizeArgs = (toolName: string, args: unknown): string => {
   if (!args || typeof args !== "object") return "";
   const a = args as Record<string, unknown>;
+  if (Array.isArray(a.changes))
+    return a.changes.map((change) => change?.path).join(", ");
   const pick =
     a.command ??
     a.path ??
@@ -158,6 +161,16 @@ const ToolCall = ({
   const [open, setOpen] = useState(false);
   const summary = summarizeArgs(part.toolName, part.args);
   const output = part.output ?? "";
+  const files: Record<string, string> = {
+    list_files: "List files",
+    search_files: "Search files",
+    read_file: "Read",
+    edit_file: "Edit",
+    write_file: "Write",
+    apply_file_changes: "Change files",
+    undo_file_changes: "Undo file changes",
+  };
+  const label = files[part.toolName];
   return (
     <div className="rounded-md border bg-background/40 text-xs">
       <button
@@ -166,7 +179,7 @@ const ToolCall = ({
         onClick={() => setOpen(!open)}
       >
         <StatusIcon status={part.status} />
-        <span className="font-medium font-mono">{part.toolName}</span>
+        <span className="font-medium font-mono">{label ?? part.toolName}</span>
         <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground">
           {summary}
         </span>
@@ -182,9 +195,11 @@ const ToolCall = ({
       </button>
       {open && (
         <div className="space-y-2 border-t px-3 py-2.5">
-          <pre className="selectable max-h-48 overflow-auto whitespace-pre-wrap font-mono text-muted-foreground">
-            {JSON.stringify(part.args, null, 2)}
-          </pre>
+          {(!label || !output || part.status === "error") && (
+            <pre className="selectable max-h-48 overflow-auto whitespace-pre-wrap font-mono text-muted-foreground">
+              {JSON.stringify(part.args, null, 2)}
+            </pre>
+          )}
           {output && (
             <pre
               className={cn(
@@ -192,7 +207,7 @@ const ToolCall = ({
                 part.status === "error" && "text-destructive",
               )}
             >
-              {output.length > 8000
+              {!label && output.length > 8000
                 ? `${output.slice(0, 8000)}\n… (${output.length - 8000} more characters)`
                 : output}
             </pre>

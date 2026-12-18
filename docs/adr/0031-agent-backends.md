@@ -27,7 +27,7 @@ The chat UI had started to know its backend: the in-app agent's caller id was th
 - **Backends get Rio's tools and nothing of their own:**
   - Claude Code runs with `tools: []`, `settingSources: []`, `permissionMode: "dontAsk"` and an allow-list of Rio's tools. The user's CLAUDE.md, hooks and plugins stay out.
   - Codex runs read-only, with web search off and the user's own MCP servers from `~/.codex/config.toml` switched off. Its shell can't be removed, so the instructions say not to use it, and the sandbox means it can only read.
-  - pi keeps its built-in tools, as before.
+  - pi disables its default coding tools and uses the shared file tools (ADR 0032).
 - **Who signs in where:**
   - Claude Code uses the local Claude Code login, or an Anthropic API key (`agent.claudeCode.apiKey`, a `$NAME`).
   - Codex uses its own login (`codex login`).

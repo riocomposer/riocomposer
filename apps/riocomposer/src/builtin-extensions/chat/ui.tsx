@@ -7,17 +7,18 @@ export default defineUiExtension({
   activate(ctx) {
     ctx.widgets.register({
       id: "riocomposer.chat",
-      title: "Agent",
-      description: "One conversation with the agent, a tab of the agent panel",
+      title: "Chat",
+      description:
+        "One active conversation with the agent and a history of previous sessions",
       icon: MessageSquare,
       component: ChatWidget,
     });
     ctx.commands.register({
       id: "agent.newSession",
-      title: "New Session in This Chat",
+      title: "New Chat Session",
       category: "Agent",
       icon: Plus,
-      execute: () => ctx.agent.chat(ctx.agentChats.activeId()).newSession(),
+      execute: () => ctx.commands.execute("agent.newChat"),
     });
     ctx.commands.register({
       id: "agent.abort",

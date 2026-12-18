@@ -305,8 +305,10 @@ export const registerWorkbenchCommands = (
           throw new Error(
             `No widget "${widgetId}"; layout.listWidgets lists them.`,
           );
-        if (widgetId === CHAT_WIDGET_ID)
-          return workbench.commands.execute("agent.newChat");
+        if (widgetId === CHAT_WIDGET_ID) {
+          workbench.focusChat();
+          return { tabId: workbench.chatTab(workbench.agentChats.activeId()) };
+        }
         return {
           tabId: layout.openWidget(widgetId, {
             part: args.part,
@@ -423,51 +425,20 @@ export const registerWorkbenchCommands = (
     }),
     register({
       id: "agent.newChat",
-      title: "New Agent Chat",
+      title: "New Chat Session",
       category: "Agent",
+      hidden: true,
       icon: Plus,
       description:
-        "Opens a new chat tab with its own conversation, beside the other chats. Chats run in parallel. Returns the new chat's id.",
-      args: z.object({
-        title: z.string().optional().describe("Name of the tab."),
-      }),
-      execute: (args) => {
-        const chatId = workbench.agentChats.open(args.title);
-        workbench.focusChat(chatId);
-        return { chatId };
-      },
-    }),
-    register({
-      id: "agent.closeChat",
-      title: "Close Agent Chat",
-      category: "Agent",
-      description:
-        "Closes an agent chat tab (the one showing by default) and ends its conversation. The last tab stays.",
-      args: z.object({ chatId: z.string().optional() }),
-      execute: (args) =>
-        workbench.agentChats.close(
-          args.chatId ?? workbench.agentChats.activeId(),
-        ),
-    }),
-    register({
-      id: "agent.nextChat",
-      title: "Next Agent Chat",
-      category: "Agent",
-      execute: () => {
-        const tabs = workbench.agentChats.list();
-        const index = tabs.findIndex(
-          (tab) => tab.id === workbench.agentChats.activeId(),
-        );
-        const next = tabs[(index + 1) % tabs.length];
-        if (next) workbench.agentChats.activate(next.id);
-      },
+        "Starts a fresh session in Chat. Previous sessions remain available in history.",
+      execute: async () => ({ chatId: await workbench.agentChats.open() }),
     }),
     register({
       id: "workbench.toggleAgentPanel",
       title: "Toggle Agent Side Bar",
       category: "View",
       description:
-        "Shows or hides the right part, where the agent's chats are.",
+        "Shows or hides the right part, where Chat appears by default.",
       icon: PanelRight,
       execute: () => {
         if (isPartShown(layout.get(), "right"))

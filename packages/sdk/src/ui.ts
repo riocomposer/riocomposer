@@ -259,7 +259,7 @@ export type AgentChatPromptsApi = {
 
 export type AgentPromptsApi = {
   /**
-   * Makes the agent talk about something: opens a new chat tab, attaches the
+   * Makes the agent talk about something: starts a fresh session in Chat, attaches the
    * prompt there with an x to remove it and sends `question` as its first
    * message.
    */

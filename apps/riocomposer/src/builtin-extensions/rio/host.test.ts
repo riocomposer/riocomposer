@@ -1,42 +1,15 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createProject, createWorkspace } from "@riocomposer/engine";
-import type { HostContext } from "@riocomposer/sdk/host";
+
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { LocalFileSystem } from "../../main/services/fs/LocalFileSystem";
 import { RioHost } from "./host";
+import { testContext } from "./testContext";
 
 let root: string;
 let host: RioHost;
 let changes: number;
-
-const context = (args: string[]): HostContext => {
-  const storage = new Map<string, unknown>();
-  return {
-    extension: { id: "rio", displayName: "Rio", path: "" },
-    paths: {} as HostContext["paths"],
-    notify() {},
-    commands: {
-      register: () => ({ dispose() {} }),
-      execute: async () => {
-        throw new Error("No commands in tests.");
-      },
-    },
-    rpc: { handle: () => ({ dispose() {} }), emit: () => void changes++ },
-    secrets: {} as HostContext["secrets"],
-    storage: {
-      get: async (k) => storage.get(k) as never,
-      set: async (k, v) => void storage.set(k, v),
-    },
-    fs: new LocalFileSystem(),
-    log: { info() {}, warn() {}, error() {} },
-    launch: { args },
-    render: async () => {
-      throw new Error("No rendering in tests.");
-    },
-  };
-};
 
 const timelinePath = () => join(root, "projects/demo/timelines/main.rio.json");
 const onDisk = async () => JSON.parse(await readFile(timelinePath(), "utf8"));
@@ -47,7 +20,9 @@ beforeEach(async () => {
   await createWorkspace(root, "Test");
   await createProject(root, "demo");
   changes = 0;
-  host = new RioHost(context([`--workspace=${root}`]));
+  host = new RioHost(
+    testContext([`--workspace=${root}`], () => void changes++),
+  );
   await host.start();
 });
 afterEach(async () => {
@@ -114,4 +89,76 @@ describe("RioHost", () => {
     expect(await readFile(timelinePath(), "utf8")).toBe("{ broken");
     expect(changes).toBeGreaterThan(0);
   });
+});
+
+describe("agent file tools", () => {
+  it("rolls back earlier writes on conflict and rejects stale or ambiguous edits", async () => {
+    const path = "notes.md";
+    await writeFile(join(root, path), "abc abc");
+    const version = (await host.files.read(path)).split(" ")[1] ?? "";
+    await expect(
+      host.files.prepare({
+        changes: [{ path, version, oldText: "abc", newText: "x" }],
+      }),
+    ).rejects.toThrow("exactly once");
+    const id = await host.files.prepare({
+      changes: [
+        { path: "new.md", version: "new", content: "new" },
+        { path, version, oldText: "abc abc", newText: "x" },
+      ],
+    });
+    await writeFile(join(root, path), "manual change");
+    await expect(host.applyFiles(id)).rejects.toThrow("Conflict");
+    await expect(readFile(join(root, "new.md"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    expect(await readFile(join(root, path), "utf8")).toBe("manual change");
+    await expect(
+      host.files.prepare({ changes: [{ path, version, content: "x" }] }),
+    ).rejects.toThrow("Conflict");
+  });
+  it("rejects traversal, links, private paths, invalid JSON and schema writes", async () => {
+    await symlink(tmpdir(), join(root, "link"));
+    for (const path of [
+      "../outside.md",
+      "/outside.md",
+      "link/outside.md",
+      ".git/test.md",
+      ".rio/schemas/test.json",
+      "invalid.json",
+    ]) {
+      await expect(
+        host.files.prepare({
+          changes: [{ path, version: "new", content: "bad" }],
+        }),
+      ).rejects.toThrow();
+    }
+  });
+});
+
+it("pages long files, edits exact text and protects newer changes from undo", async () => {
+  const path = "large.md";
+  const original = `${"x".repeat(18000)}finish`;
+  await writeFile(join(root, path), original);
+  const first = await host.files.read(path);
+  expect(first).toContain("next offset 16000");
+  expect(await host.files.read(path, 16000)).toContain("finish");
+  const id = await host.files.prepare({
+    changes: [
+      {
+        path,
+        version: first.split(" ")[1] ?? "",
+        oldText: "finish",
+        newText: "$&",
+      },
+    ],
+  });
+  await host.applyFiles(id);
+  expect(await readFile(join(root, path), "utf8")).toBe(
+    `${"x".repeat(18000)}$&`,
+  );
+  const undo = await host.files.prepare();
+  await writeFile(join(root, path), "newer");
+  await expect(host.applyFiles(undo)).rejects.toThrow("Conflict");
+  expect(await readFile(join(root, path), "utf8")).toBe("newer");
 });

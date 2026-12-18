@@ -34,7 +34,7 @@ import { OverlayRegistry } from "./OverlayRegistry";
 import { StatusBarRegistry } from "./StatusBarRegistry";
 import { WidgetRegistry } from "./WidgetRegistry";
 
-/** The widget every agent chat tab shows. */
+/** The single widget shared by all agent sessions. */
 export const CHAT_WIDGET_ID = "riocomposer.chat";
 
 type ChatTabState = { chatId: string };
@@ -93,13 +93,8 @@ export class Workbench {
     this.layout = new LayoutService(layout, {
       save: (value) => void connection.invoke("layout.save", value),
       defaultPartOf: (widgetId) => this.widgets.get(widgetId)?.defaultPart,
-      beforeClose: (tab) => {
-        if (tab.widgetId !== CHAT_WIDGET_ID) return true;
-        const chatId = chatIdOf(tab.state);
-        if (!chatId || this.agentChats.list().length <= 1) return false;
-        this.agentChats.close(chatId);
-        return true;
-      },
+      singleton: (id) => id === CHAT_WIDGET_ID,
+      beforeClose: (tab) => tab.widgetId !== CHAT_WIDGET_ID,
     });
     this.agentPrompts = new AgentPromptsState(
       () => visibleWidgets(this.layout.get()),
@@ -118,7 +113,6 @@ export class Workbench {
     });
     this.layout.onDidChange(() => {
       this.agentPrompts.screenChanged();
-      this.followChatTab();
     });
     this.agentPrompts.show({
       id: "riocomposer",
@@ -129,16 +123,13 @@ export class Workbench {
     this.syncViewPrompts(settings.views);
     this.fs = createFileSystemClient(connection, appInfo.home);
     this.agent = createAgentClient(connection);
-    this.agentChats = new AgentChatsState({
-      open: (chatId, options) =>
-        void connection.invoke("agent.open", chatId, options),
-      close: (chatId) => {
-        void connection.invoke("agent.close", chatId);
-        this.agentPrompts.forget(chatId);
-      },
+    this.agentChats = new AgentChatsState(async () => {
+      const id = this.agentChats.activeId();
+      await this.agent.chat(id).newSession();
+      this.agentPrompts.forget(id);
+      this.focusChat();
     });
     this.syncChatTabs();
-    this.agentChats.onDidChange(() => this.syncChatTabs());
     this.widgets.onDidChange(() => this.placeWidgets());
     const runHost = (id: string, args: unknown, caller: Caller) =>
       connection.invoke("commands.run", id, args, caller);
@@ -206,48 +197,22 @@ export class Workbench {
     this.syncChatTabs();
   }
 
-  private shownChat: string | undefined;
-
-  /**
-   * Every conversation has a tab, and only they do. A new or newly activated
-   * conversation's tab is shown; it opens in the part holding the other chats.
-   */
+  /** Keep one Chat widget, including when restoring layouts saved with multiple chats. */
   private syncChatTabs(): void {
-    const chats = this.agentChats.list();
-    const ids = new Set(chats.map((c) => c.id));
     let layout = this.layout.get();
-    const tabs = Object.values(layout.parts)
-      .flatMap((p) => p.tabs)
-      .filter((t) => t.widgetId === CHAT_WIDGET_ID);
-    for (const tab of tabs) {
-      const chatId = chatIdOf(tab.state);
-      if (!chatId || !ids.has(chatId)) layout = removeTab(layout, tab.id);
+    const chatId = this.agentChats.activeId();
+    const keep = this.chatTab(chatId);
+    for (const part of Object.values(layout.parts)) {
+      for (const tab of part.tabs) {
+        if (tab.widgetId === CHAT_WIDGET_ID && tab.id !== keep)
+          layout = removeTab(layout, tab.id);
+      }
     }
-    const home =
-      (Object.keys(layout.parts) as (keyof typeof layout.parts)[]).find(
-        (part) =>
-          layout.parts[part].tabs.some((t) => t.widgetId === CHAT_WIDGET_ID),
-      ) ?? "right";
-    for (const chat of chats) {
-      if (tabs.some((t) => chatIdOf(t.state) === chat.id)) continue;
-      layout = addTab(
-        layout,
-        home,
-        createTab(CHAT_WIDGET_ID, { chatId: chat.id }),
-        {
-          activate:
-            this.shownChat !== undefined &&
-            chat.id === this.agentChats.activeId(),
-        },
-      );
-    }
+    if (!keep)
+      layout = addTab(layout, "right", createTab(CHAT_WIDGET_ID, { chatId }), {
+        activate: false,
+      });
     this.layout.apply(layout);
-    const active = this.agentChats.activeId();
-    if (this.shownChat !== undefined && this.shownChat !== active) {
-      const tab = this.chatTab(active);
-      if (tab) this.layout.focusTab(tab);
-    }
-    this.shownChat = active;
   }
 
   /** Shows a conversation's tab and focuses it, so its input takes the keyboard. */
@@ -263,22 +228,6 @@ export class Workbench {
       .find(
         (t) => t.widgetId === CHAT_WIDGET_ID && chatIdOf(t.state) === chatId,
       )?.id;
-  }
-
-  /** Focusing a chat tab makes its conversation the active one. */
-  private followChatTab(): void {
-    const focused = this.layout.focusedTabId;
-    const tab = focused
-      ? Object.values(this.layout.get().parts)
-          .flatMap((p) => p.tabs)
-          .find((t) => t.id === focused)
-      : undefined;
-    const chatId =
-      tab?.widgetId === CHAT_WIDGET_ID ? chatIdOf(tab.state) : undefined;
-    if (chatId && chatId !== this.agentChats.activeId()) {
-      this.shownChat = chatId;
-      this.agentChats.activate(chatId);
-    }
   }
 
   private viewPrompts: { dispose(): void }[] = [];

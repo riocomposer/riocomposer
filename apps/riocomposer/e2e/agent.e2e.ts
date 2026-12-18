@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { copyWorkspace, examplesDir, RioApp } from "@riocomposer/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -76,5 +76,83 @@ describe("the agent", () => {
     expect((await app.whenIdle({ timeoutMs: 15_000 })).idle).toBe(true);
     expect(markers()).toHaveLength(1);
     expect(app.fakeModel?.requests.at(-1)?.last).toContain("declined");
+  });
+
+  it("shows a workspace diff before writing a new file", async () => {
+    const path = "projects/html-clips/notes.md";
+    const target = join(file, "../../notes.md");
+    app.fakeModel?.script([
+      {
+        text: "Drafting notes.",
+        tools: [
+          {
+            name: "write_file",
+            input: {
+              path,
+              version: "new",
+              content: "Preview the opening shot",
+            },
+          },
+        ],
+      },
+      { text: "Notes saved." },
+    ]);
+    await ask("Create notes.md");
+    await card();
+    expect(existsSync(target)).toBe(false);
+    expect(
+      (
+        await app.inspect({
+          text: "+Preview the opening shot",
+          in: { part: "right" },
+        })
+      ).found,
+    ).toBeGreaterThan(0);
+    await app.click({ role: "button", name: "OK", in: { part: "right" } });
+    expect((await app.whenIdle({ timeoutMs: 15000 })).idle).toBe(true);
+    expect(readFileSync(target, "utf8")).toBe("Preview the opening shot");
+  });
+
+  it("starts fresh in the same Chat widget and restores the previous conversation", async () => {
+    const chatTabs = async () =>
+      Object.values(
+        (
+          (await app.state()) as {
+            parts: Record<string, { tabs: { id: string; widgetId: string }[] }>;
+          }
+        ).parts,
+      )
+        .flatMap((p) => p.tabs)
+        .filter((t) => t.widgetId === "riocomposer.chat")
+        .map((t) => t.id);
+    const before = await chatTabs();
+    expect(before).toHaveLength(1);
+    await app.run("layout.addWidget", {
+      widgetId: "riocomposer.chat",
+      newTab: true,
+    });
+    expect(await chatTabs()).toEqual(before);
+    await app.click({ title: "New session (⇧⌘J)" });
+    await expect
+      .poll(
+        async () =>
+          (await app.inspect({ text: "Ask me anything", exact: true })).found,
+      )
+      .toBeGreaterThan(0);
+    await app.whenIdle();
+    expect(await chatTabs()).toEqual(before);
+    expect((await app.inspect({ text: "Notes saved." })).found).toBe(0);
+    await app.click({ role: "button", name: "Session history" });
+    await app.click({ text: "Add a marker at 2s" });
+    await app.whenIdle();
+    expect((await app.inspect({ text: "Notes saved." })).found).toBeGreaterThan(
+      0,
+    );
+    expect(await chatTabs()).toEqual(before);
+    await app.click({ title: "Start new session" });
+    await expect
+      .poll(async () => (await app.inspect({ text: "Notes saved." })).found)
+      .toBe(0);
+    expect(await chatTabs()).toEqual(before);
   });
 });

@@ -2,90 +2,58 @@ import type { AgentChatTab } from "@riocomposer/sdk";
 import { Emitter } from "@riocomposer/ui";
 import { MAIN_CHAT } from "../../common/agentChats";
 
-export type AgentChatsHost = {
-  open: (chatId: string, options: { fresh: boolean }) => void;
-  close: (chatId: string) => void;
-};
-
-/**
- * The tabs of the agent panel. Each is its own conversation in the host, so
- * several can work at once. Tabs are not remembered across restarts: the main
- * one resumes the latest session, the rest are started when asked for.
- */
+/** The widget keeps its identity when its conversation changes. */
 export class AgentChatsState {
-  private tabs: AgentChatTab[] = [
-    { id: MAIN_CHAT, title: "Chat", running: false },
-  ];
-  private active = MAIN_CHAT;
-  private counter = 0;
-  private readonly initialMessages = new Map<string, string>();
+  private tab: AgentChatTab = { id: MAIN_CHAT, title: "Chat", running: false };
+  private initialMessage?: string;
+  private opening = false;
   private version = 0;
   private readonly changed = new Emitter<void>();
   readonly onDidChange = this.changed.event;
 
-  constructor(private readonly host: AgentChatsHost) {}
+  constructor(private readonly newSession: () => Promise<void>) {}
 
-  getVersion(): number {
+  getVersion() {
     return this.version;
   }
-
-  list(): AgentChatTab[] {
-    return this.tabs;
+  list() {
+    return [this.tab];
+  }
+  activeId() {
+    return MAIN_CHAT;
   }
 
-  activeId(): string {
-    return this.active;
+  async open(message?: string, onReady?: () => void) {
+    if (this.opening || this.tab.running)
+      throw new Error(
+        "Wait for the current request to finish or stop it before starting a session.",
+      );
+    this.opening = true;
+    try {
+      await this.newSession();
+      onReady?.();
+      this.initialMessage = message;
+      this.bump();
+      return MAIN_CHAT;
+    } finally {
+      this.opening = false;
+    }
   }
 
-  open(title?: string, message?: string): string {
-    this.counter++;
-    const id = `chat-${Date.now().toString(36)}-${this.counter}`;
-    this.tabs = [
-      ...this.tabs,
-      { id, title: title ?? `Chat ${this.counter + 1}`, running: false },
-    ];
-    this.active = id;
-    if (message) this.initialMessages.set(id, message);
-    this.host.open(id, { fresh: true });
-    this.bump();
-    return id;
-  }
-
-  takeInitialMessage(id: string): string | undefined {
-    const message = this.initialMessages.get(id);
-    this.initialMessages.delete(id);
+  takeInitialMessage(id: string) {
+    if (id !== MAIN_CHAT) return;
+    const message = this.initialMessage;
+    this.initialMessage = undefined;
     return message;
   }
 
-  close(id: string): void {
-    if (this.tabs.length <= 1) return;
-    const index = this.tabs.findIndex((tab) => tab.id === id);
-    if (index === -1) return;
-    this.tabs = this.tabs.filter((tab) => tab.id !== id);
-    this.initialMessages.delete(id);
-    if (this.active === id) {
-      this.active = (
-        this.tabs[Math.min(index, this.tabs.length - 1)] as AgentChatTab
-      ).id;
-    }
-    this.host.close(id);
+  setRunning(id: string, running: boolean) {
+    if (id !== MAIN_CHAT || this.tab.running === running) return;
+    this.tab = { ...this.tab, running };
     this.bump();
   }
 
-  activate(id: string): void {
-    if (this.active === id || !this.tabs.some((tab) => tab.id === id)) return;
-    this.active = id;
-    this.bump();
-  }
-
-  setRunning(id: string, running: boolean): void {
-    const tab = this.tabs.find((t) => t.id === id);
-    if (!tab || tab.running === running) return;
-    this.tabs = this.tabs.map((t) => (t.id === id ? { ...t, running } : t));
-    this.bump();
-  }
-
-  private bump(): void {
+  private bump() {
     this.version++;
     this.changed.fire();
   }

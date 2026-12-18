@@ -102,14 +102,15 @@ export const createUiContext = (
     },
     agentChats: {
       open: (options) => {
-        const id = workbench.agentChats.open(options?.title, options?.message);
-        workbench.focusChat(id);
-        return id;
+        void workbench.agentChats
+          .open(options?.message)
+          .catch((error) => showToast(error.message, "error"));
+        return workbench.agentChats.activeId();
       },
       takeInitialMessage: (chatId) =>
         workbench.agentChats.takeInitialMessage(chatId),
-      close: (chatId) => workbench.agentChats.close(chatId),
-      activate: (chatId) => workbench.agentChats.activate(chatId),
+      close: () => {},
+      activate: (chatId) => workbench.focusChat(chatId),
       activeId: () => workbench.agentChats.activeId(),
       list: () => workbench.agentChats.list(),
       onDidChange: (listener) =>
@@ -124,9 +125,14 @@ export const createUiContext = (
     },
     agentPrompts: {
       attach: (prompt, question) => {
-        const chatId = workbench.agentChats.open(prompt.label, question);
-        workbench.agentPrompts.attach(chatId, prompt);
-        workbench.focusChat(chatId);
+        void workbench.agentChats
+          .open(question, () =>
+            workbench.agentPrompts.attach(
+              workbench.agentChats.activeId(),
+              prompt,
+            ),
+          )
+          .catch((error) => showToast(error.message, "error"));
       },
       pinToWidget: (widgetId, prompt) =>
         store.add(workbench.agentPrompts.pin(widgetId, prompt)),

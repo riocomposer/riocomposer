@@ -133,18 +133,20 @@ const TabButton = ({
         <Icon size={12} className="shrink-0" />
       )}
       <span className="ml-1.5 min-w-0 truncate">{label.title}</span>
-      <button
-        type="button"
-        data-no-drag
-        aria-label={`Close ${label.title}`}
-        className={cn(
-          "ml-1 cursor-pointer rounded p-0.5 hover:bg-background focus-visible:opacity-100",
-          active ? "opacity-60" : "opacity-0 group-hover:opacity-100",
-        )}
-        onClick={() => workbench.layout.closeTab(tab.id)}
-      >
-        <X size={11} />
-      </button>
+      {tab.widgetId !== CHAT_WIDGET_ID && (
+        <button
+          type="button"
+          data-no-drag
+          aria-label={`Close ${label.title}`}
+          className={cn(
+            "ml-1 cursor-pointer rounded p-0.5 hover:bg-background focus-visible:opacity-100",
+            active ? "opacity-60" : "opacity-0 group-hover:opacity-100",
+          )}
+          onClick={() => workbench.layout.closeTab(tab.id)}
+        >
+          <X size={11} />
+        </button>
+      )}
     </div>
   );
 };
@@ -229,8 +231,13 @@ export const PartView = ({ part }: PartViewProps) => {
           <Button
             size="icon"
             className="size-6"
-            title="New chat (⇧⌘J)"
-            onClick={() => workbench.commands.execute("agent.newChat")}
+            title="New session (⇧⌘J)"
+            disabled={workbench.agentChats.list()[0]?.running}
+            onClick={() =>
+              workbench.commands
+                .execute("agent.newChat")
+                .catch((error) => showToast(errorText(error), "error"))
+            }
           >
             <Plus size={13} />
           </Button>

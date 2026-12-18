@@ -23,7 +23,9 @@ export type LayoutServiceDeps = {
   save: (layout: Layout) => void;
   /** The part a widget opens in when none is given. */
   defaultPartOf: (widgetId: string) => PartId | undefined;
-  /** Asked before a tab closes; false keeps it (e.g. the last agent chat). */
+  /** Always reuse this widget, even when the caller requests a new tab. */
+  singleton?: (widgetId: string) => boolean;
+  /** Returning false keeps the tab open. */
   beforeClose?: (tab: Tab) => boolean;
 };
 
@@ -67,9 +69,10 @@ export class LayoutService {
 
   /** Shows a widget, revealing its tab if it has one (unless `newTab`); returns the tab id. */
   openWidget(widgetId: string, options: OpenWidgetOptions = {}): string {
-    const existing = options.newTab
-      ? undefined
-      : findWidget(this.layout, widgetId);
+    const existing =
+      options.newTab && !this.deps.singleton?.(widgetId)
+        ? undefined
+        : findWidget(this.layout, widgetId);
     if (existing) {
       if (options.part && options.part !== existing.part)
         this.commit(moveTab(this.layout, existing.tab.id, options.part));

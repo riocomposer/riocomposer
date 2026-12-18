@@ -68,7 +68,7 @@ export const ApprovalCard = ({
                 <div className="text-muted-foreground text-xs">{item.why}</div>
               )}
               {item.detail && (
-                <pre className="selectable mt-1 max-h-32 overflow-auto whitespace-pre-wrap rounded bg-muted/50 p-1.5 font-mono text-xs">
+                <pre className="selectable mt-1 max-h-72 overflow-auto whitespace-pre-wrap rounded bg-muted/50 p-1.5 font-mono text-xs">
                   {item.detail}
                 </pre>
               )}

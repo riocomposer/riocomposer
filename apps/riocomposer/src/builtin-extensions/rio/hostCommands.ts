@@ -16,6 +16,7 @@ import {
   TransitionSchema,
 } from "@riocomposer/timeline";
 import { z } from "zod";
+import * as file from "../../common/fileTools";
 import type { RioHost } from "./host";
 import type { ProjectView } from "./protocol";
 
@@ -76,7 +77,52 @@ export const rioHostCommands = (
       ),
   });
 
+  const files = { category, hidden: true } as const;
   return [
+    defineCommand({
+      ...files,
+      id: "rio.readFile",
+      title: "Read workspace text",
+      args: file.read,
+      execute: ({ path, offset }) => host.files.read(path, offset),
+    }),
+    defineCommand({
+      ...files,
+      id: "rio.listFiles",
+      title: "List workspace files",
+      args: file.list,
+      execute: ({ directory }) => host.files.list(directory),
+    }),
+    defineCommand({
+      ...files,
+      id: "rio.searchFiles",
+      title: "Search workspace text",
+      args: file.search,
+      execute: ({ directory, query }) => host.files.list(directory, query),
+    }),
+    defineCommand({
+      ...files,
+      id: "rio.prepareFiles",
+      title: "Prepare file changes",
+      args: file.batch,
+      execute: (args) => host.files.prepare(args),
+    }),
+    defineCommand({
+      ...files,
+      id: "rio.prepareUndoFiles",
+      title: "Prepare undo of last file batch",
+      args: z.object({}),
+      execute: () => host.files.prepare(),
+    }),
+    defineCommand({
+      ...files,
+      id: "rio.applyFiles",
+      title: "Review workspace changes",
+      approval: "agent",
+      args: z.object({ id: z.string() }),
+      describe: ({ id }) => host.files.describe(id),
+      execute: ({ id }) => host.applyFiles(id),
+    }),
     defineCommand({
       id: "timeline.addMarker",
       title: "Add Marker at Playhead",

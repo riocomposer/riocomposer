@@ -17,6 +17,7 @@ import {
 import { ArrowUp, History, Plus, Square } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { MAIN_CHAT } from "../../common/agentChats";
+import { splitPrompts } from "../../common/agentPrompts";
 import { ApprovalCards } from "./ApprovalCards";
 import {
   IMAGE_TOKEN,
@@ -28,6 +29,7 @@ import {
 import { Message } from "./Message";
 import { ModelSetup } from "./ModelSetup";
 import { PromptTags } from "./PromptTags";
+import { spacing, visibleMessages } from "./spacing";
 import { useAgent } from "./useAgent";
 
 type Pending = {
@@ -68,6 +70,7 @@ export const ChatWidget = ({
   const agent = useMemo(() => ctx.agent.chat(chatId), [ctx, chatId]);
   const prompts = useMemo(() => ctx.agentPrompts.chat(chatId), [ctx, chatId]);
   const { state, messages } = useAgent(agent);
+  const transcript = useMemo(() => visibleMessages(messages), [messages]);
   const [input, setInput] = useState("");
   const [pending, setPending] = useState<Pending | undefined>();
   const [backends, setBackends] = useState<{
@@ -85,6 +88,10 @@ export const ChatWidget = ({
 
   useEffect(() => {
     const subscription = agent.onEvent((event) => {
+      if (event.type === "messages") {
+        stickToBottom.current = true;
+        setPending(undefined);
+      }
       if (event.type === "notification" && event.level === "error")
         setPending(undefined);
     });
@@ -193,8 +200,13 @@ export const ChatWidget = ({
   const ready = state?.status === "idle" || state?.status === "running";
   useEffect(() => {
     if (!ready) return;
-    const first = ctx.agentChats.takeInitialMessage(chatId);
-    if (first) void sendRef.current(first);
+    const sendInitial = () => {
+      const first = ctx.agentChats.takeInitialMessage(chatId);
+      if (first) void sendRef.current(first);
+    };
+    const subscription = ctx.agentChats.onDidChange(sendInitial);
+    sendInitial();
+    return () => subscription.dispose();
   }, [ready, ctx, chatId]);
 
   const failing =
@@ -206,11 +218,19 @@ export const ChatWidget = ({
   }, [failing, ctx]);
 
   const pickSession = async () => {
-    const sessions = await agent.listSessions();
+    const sessions = (await agent.listSessions()).filter(
+      (s) => s.path !== state?.sessionFile && s.id !== state?.sessionId,
+    );
     if (sessions.length === 0) return ctx.notify("No previous sessions.");
     const labels = sessions.map(
-      (s) =>
-        `${new Date(s.modified).toLocaleString()} · ${s.name ?? s.firstMessage.slice(0, 80) ?? "(empty)"}`,
+      (s, i) =>
+        `${i + 1}. ${new Date(s.modified).toLocaleString()} · ${
+          s.name ||
+          splitPrompts(s.firstMessage ?? "")
+            .text.trim()
+            .slice(0, 80) ||
+          "(empty)"
+        }`,
     );
     const choice = await ctx.dialogs.select("Resume session…", labels);
     const session = sessions[labels.indexOf(choice ?? "")];
@@ -330,16 +350,16 @@ export const ChatWidget = ({
           <EmptyState onPick={(text) => setInput(text)} />
         ) : (
           <div className="flex flex-col">
-            {messages.map((message, index) => (
+            {transcript.map((message, index) => (
               <div
                 key={message.id}
-                className={spacing(messages[index - 1], message)}
+                className={spacing(transcript[index - 1], message)}
               >
                 <Message message={message} />
               </div>
             ))}
             {pending && (
-              <div className={spacing(messages.at(-1), pending.message)}>
+              <div className={spacing(transcript.at(-1), pending.message)}>
                 <Message message={pending.message} />
               </div>
             )}
@@ -458,15 +478,21 @@ export const ChatWidget = ({
           <Button
             size="icon"
             className="size-6"
-            title="Resume session"
-            onClick={() => void pickSession()}
+            title="Session history"
+            disabled={running || !!pending}
+            onClick={() =>
+              void pickSession().catch((error) =>
+                ctx.notify(error.message, "error"),
+              )
+            }
           >
             <History size={14} />
           </Button>
           <Button
             size="icon"
             className="size-6"
-            title="New chat (⇧⌘J)"
+            title="Start new session"
+            disabled={running || !!pending}
             onClick={() => ctx.agentChats.open()}
           >
             <Plus size={14} />
@@ -476,14 +502,6 @@ export const ChatWidget = ({
     </div>
   );
 };
-
-/** Messages of one speaker sit close together; a change of speaker gets more room. */
-const spacing = (previous: ChatMessage | undefined, message: ChatMessage) =>
-  !previous
-    ? ""
-    : previous.role === "assistant" && message.role === "assistant"
-      ? "mt-5"
-      : "mt-6";
 
 const Waiting = ({ label, skeleton }: { label: string; skeleton: boolean }) => (
   <div className="mt-2 flex flex-col gap-2 px-1" role="status">
@@ -511,8 +529,8 @@ const EmptyState = ({ onPick }: { onPick: (text: string) => void }) => (
     <div>
       <p className="font-medium">Ask me anything</p>
       <p className="text-muted-foreground text-sm">
-        I can run every command in Riocomposer, rearrange your views and read
-        your files. I ask before I change anything.
+        I can edit workspace files, adjust your timeline and preview frames. You
+        can review file changes before I apply them.
       </p>
     </div>
     <div className="flex w-full max-w-md flex-col gap-2">

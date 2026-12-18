@@ -392,7 +392,7 @@ export class CodexHarness implements AgentHarness {
   private instructions(): string {
     return [
       this.options.systemPrompt,
-      "You work only through Rio's tools (the rio MCP server). Do not run shell commands or edit files.",
+      "You work only through Rio's tools (the rio MCP server). Use Rio's workspace tools for file edits. Do not run shell commands.",
       ...this.sections.map((s) => {
         const tag = sectionTag(s.id);
         return `<${tag}>\n${s.text}\n</${tag}>`;

@@ -205,6 +205,13 @@ export class CommandRouter {
   }
 
   private item(sentence: string, title: string, args: unknown): ApprovalItem {
+    // A multi-line description carries its own review detail (e.g. a file diff).
+    const newline = sentence.indexOf("\n");
+    if (newline > 0)
+      return {
+        title: sentence.slice(0, newline),
+        detail: sentence.slice(newline + 1),
+      };
     const detail = detailOf(args);
     return {
       title: sentence,

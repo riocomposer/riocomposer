@@ -66,7 +66,7 @@ export const useOverlaysVersion = (): number => {
   );
 };
 
-/** The agent panel's chat tabs; re-renders when one opens, closes, activates or starts or stops working. */
+/** Updates the Chat tab when the agent starts or stops working. */
 export const useAgentChats = (): AgentChatTab[] => {
   const { workbench } = useWorkbench();
   useSyncExternalStore(

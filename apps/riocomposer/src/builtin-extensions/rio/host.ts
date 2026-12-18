@@ -42,6 +42,7 @@ import {
   renderProjectOf,
   scriptMarkersOf,
 } from "./renderJob";
+import { WorkspaceFiles } from "./WorkspaceFiles";
 
 type ProjectState = {
   project: LoadedProject;
@@ -62,6 +63,35 @@ const count = (diagnostics: Diagnostic[], severity: Diagnostic["severity"]) =>
 
 /** The host half of Rio: the open workspace, its projects, their undo history, and the files on disk. */
 export class RioHost {
+  private workspaceFiles?: WorkspaceFiles;
+  get files() {
+    const ws = this.workspace();
+    this.workspaceFiles ??= new WorkspaceFiles(ws.root);
+    return this.workspaceFiles;
+  }
+  applyFiles(id: string) {
+    return this.serial(async () => {
+      const diff = await this.files.apply(id);
+      try {
+        const result = await this.refresh();
+        if (!result) throw Error("Workspace closed.");
+        const issues = [
+          ...result.diagnostics,
+          ...result.projects.flatMap((p) => p.diagnostics),
+        ];
+        return [
+          "Applied file batch.",
+          ...issues
+            .slice(0, 15)
+            .map((d) => `${d.severity} ${d.file ?? ""} ${d.message}`),
+          diff,
+        ].join("\n");
+      } catch (error) {
+        return `Files applied. Reload failed: ${error}\n${diff}`;
+      }
+    });
+  }
+
   private ws?: LoadedWorkspace;
   private selected?: string;
   private readonly projects = new Map<string, ProjectState>();
@@ -118,6 +148,7 @@ export class RioHost {
     this.ws = await loadWorkspace(root, {
       runModules: await this.trusted(root),
     });
+    this.workspaceFiles = undefined;
     // The JSON schemas editors check the files against follow this Rio's formats.
     await writeSchemas(root).catch(() => undefined);
     const inside = start.slice(root.length + 1).split(sep);
@@ -156,7 +187,7 @@ export class RioHost {
     this.ctx.rpc.emit(RIO_CHANGED);
   }
 
-  private async summarize(): Promise<void> {
+  private async summarize() {
     if (!this.ws) return;
     const result = await checkWorkspace(this.ws);
     this.summaries = new Map(
@@ -168,6 +199,7 @@ export class RioHost {
         },
       ]),
     );
+    return result;
   }
 
   private workspace(): LoadedWorkspace {
@@ -243,7 +275,7 @@ export class RioHost {
   }
 
   /** Files changed on disk (an editor, the agent, git): reload, and make outside edits undoable. */
-  private async refresh(): Promise<void> {
+  private async refresh() {
     const ws = this.ws;
     if (!ws) return;
     this.ws = await loadWorkspace(ws.root, ws.options);
@@ -268,8 +300,9 @@ export class RioHost {
     }
     if (this.selected && !this.ws.projects.includes(this.selected))
       this.selected = this.ws.projects[0];
-    await this.summarize();
+    const result = await this.summarize();
     this.changed();
+    return result;
   }
 
   private async write(state: ProjectState, timeline: Timeline): Promise<void> {
