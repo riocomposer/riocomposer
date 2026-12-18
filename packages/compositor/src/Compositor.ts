@@ -1,4 +1,5 @@
 import type { Frame, ImageLike, ModuleDefinition } from "@riocomposer/timeline";
+import type { HtmlCapture, HtmlCaptureRequest } from "./HtmlHost";
 import {
   type FramePlan,
   type ModuleLookup,
@@ -26,6 +27,10 @@ export type RenderStats = {
   missing: string[];
   /** Pictures that did not load, so their clips draw nothing. */
   missingAssets: string[];
+  /** HTML layers in the frame. */
+  html: number;
+  /** HTML clips that could not be drawn, and why. */
+  htmlErrors: string[];
   ms: number;
 };
 
@@ -74,6 +79,8 @@ export class Compositor {
   private readonly scratchCtx: OffscreenCanvasRenderingContext2D;
   private readonly programs = new Map<string, WebGLProgram>();
   private readonly cache = new Map<string, Cached>();
+  /** Set by dispose: a render still loading must not draw with released GPU objects. */
+  private disposed = false;
   private readonly images = new Map<string, ImageBitmap | null>();
   private readonly pending = new Map<string, Promise<void>>();
   private readonly pool: Target[] = [];
@@ -83,6 +90,8 @@ export class Compositor {
   private readonly emptyVao: WebGLVertexArrayObject;
   private lookup: ModuleLookup = () => undefined;
   private loader: AssetLoader = async () => undefined;
+  private html: HtmlCapture | undefined;
+  private readonly htmlPictures = new Map<string, ImageBitmap>();
   private frameCount = 0;
   private background: [number, number, number];
 
@@ -137,6 +146,12 @@ export class Compositor {
     this.clearCache();
   }
 
+  /** What draws HTML clips; without one they draw nothing. The caller owns it. */
+  setHtml(html: HtmlCapture | undefined): void {
+    this.html = html;
+    this.clearCache();
+  }
+
   setBackground(color: [number, number, number]): void {
     this.background = color;
   }
@@ -160,11 +175,16 @@ export class Compositor {
         this.images.has(src),
       );
     }
-    const drawn = this.draw(plan);
+    const { errors: htmlErrors, count: html } = await this.captureHtml(plan);
+    const drawn = this.disposed ? 0 : this.draw(plan);
+    for (const bitmap of this.htmlPictures.values()) bitmap.close();
+    this.htmlPictures.clear();
     return {
       layers: plan.layers.length,
       drawn,
       missing: plan.missing,
+      html,
+      htmlErrors,
       missingAssets: planAssets(plan).filter(
         (src) => this.images.get(src) === null,
       ),
@@ -173,6 +193,7 @@ export class Compositor {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.clearCache();
     const gl = this.gl;
     for (const t of this.pool) {
@@ -181,6 +202,61 @@ export class Compositor {
     }
     for (const p of this.programs.values()) gl.deleteProgram(p);
     gl.deleteBuffer(this.quad);
+  }
+
+  /** Gets new pictures for the HTML layers whose picture is not cached. */
+  private async captureHtml(
+    plan: FramePlan,
+  ): Promise<{ errors: string[]; count: number }> {
+    const live: PlannedLayer[] = [];
+    const visit = (layer: PlannedLayer) => {
+      if (layer.def.html) live.push(layer);
+      if (layer.transition) visit(layer.transition.from);
+    };
+    plan.layers.forEach(visit);
+    const count = live.length;
+    const stale = live.filter(
+      (layer) => this.cache.get(layer.clipId)?.key !== layer.key,
+    );
+    if (!stale.length) return { errors: [], count };
+    const name = (l: PlannedLayer) => `Clip "${l.clipId}" (${l.module})`;
+    if (!this.html)
+      return {
+        errors: stale.map(
+          (l) => `${name(l)}: HTML clips cannot be drawn here.`,
+        ),
+        count,
+      };
+    const requests: HtmlCaptureRequest[] = stale.map((l) => ({
+      clipId: l.clipId,
+      page: l.def.html?.page ?? "",
+      scripts: l.def.html?.scripts ?? false,
+      params: l.params,
+      time: l.time,
+      progress: l.progress,
+    }));
+    let pictures: Map<string, ImageBitmap | string>;
+    try {
+      pictures = await this.html.capture(
+        this.width,
+        this.height,
+        requests,
+        live.map((l) => l.clipId),
+      );
+    } catch (error) {
+      return {
+        errors: stale.map((l) => `${name(l)}: ${(error as Error).message}`),
+        count,
+      };
+    }
+    const errors: string[] = [];
+    for (const layer of stale) {
+      const picture = pictures.get(layer.clipId);
+      if (picture instanceof ImageBitmap)
+        this.htmlPictures.set(layer.clipId, picture);
+      else errors.push(`${name(layer)}: ${picture ?? "No picture."}`);
+    }
+    return { errors, count };
   }
 
   private load(src: string): Promise<void> {
@@ -326,7 +402,27 @@ export class Compositor {
     let target: Target;
     let width = this.width;
     let height = this.height;
-    if (def.draw) {
+    if (def.html) {
+      const bitmap = this.htmlPictures.get(layer.clipId);
+      if (!bitmap) return undefined;
+      this.htmlPictures.delete(layer.clipId);
+      width = Math.min(bitmap.width, this.width);
+      height = Math.min(bitmap.height, this.height);
+      target = this.acquire();
+      gl.bindTexture(gl.TEXTURE_2D, target.tex);
+      gl.texSubImage2D(
+        gl.TEXTURE_2D,
+        0,
+        0,
+        0,
+        width,
+        height,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        bitmap,
+      );
+      bitmap.close();
+    } else if (def.draw) {
       const ctx = this.scratchCtx;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, this.width, this.height);

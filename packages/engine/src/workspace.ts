@@ -108,15 +108,11 @@ export const loadWorkspace = async (
     diagnostics.push(...parsed.diagnostics);
   }
   const modules = builtinModules();
-  if (options.runModules) {
-    const loaded = await loadModuleDir(
-      join(root, "modules"),
-      "workspace",
-      root,
-    );
-    for (const [id, info] of loaded.modules) modules.set(id, info);
-    diagnostics.push(...loaded.diagnostics);
-  }
+  const loaded = await loadModuleDir(join(root, "modules"), "workspace", root, {
+    runCode: options.runModules,
+  });
+  for (const [id, info] of loaded.modules) modules.set(id, info);
+  diagnostics.push(...loaded.diagnostics);
   return {
     root,
     file,
@@ -163,11 +159,11 @@ export const loadProject = async (
   project.file = parsed.value;
   if (!project.file) return project;
 
-  if (workspace.options.runModules) {
-    const own = await loadModuleDir(join(dir, "modules"), "project", root);
-    for (const [id, info] of own.modules) project.modules.set(id, info);
-    diagnostics.push(...own.diagnostics);
-  }
+  const own = await loadModuleDir(join(dir, "modules"), "project", root, {
+    runCode: workspace.options.runModules,
+  });
+  for (const [id, info] of own.modules) project.modules.set(id, info);
+  diagnostics.push(...own.diagnostics);
 
   const timelinePath = join(dir, project.file.timeline);
   project.timelinePath = rel(timelinePath);

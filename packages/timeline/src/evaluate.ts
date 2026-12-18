@@ -196,6 +196,14 @@ export const evaluateParams = (
   return params;
 };
 
+/**
+ * The frame that time `t` falls in. Frame n lasts from n / fps up to the next
+ * one, so this floors; the tolerance keeps a frame's own start time (209 / 30,
+ * which multiplies back to 208.999…) in that frame.
+ */
+export const frameAt = (t: number, fps: number): number =>
+  Math.floor(t * fps + 1e-6);
+
 /** The frame at time `t`: which clips are showing, every parameter's value, and each layer's effects and transition. */
 export const evaluate = (
   timeline: Timeline,
@@ -204,7 +212,7 @@ export const evaluate = (
 ): Frame => {
   const resolved =
     ctx.resolved ?? resolveTimeline(timeline, ctx.markers, ctx.file, ctx.cues);
-  const frame = Math.round(t * ctx.fps);
+  const frame = frameAt(t, ctx.fps);
   const time = frame / ctx.fps;
   const diagnostics: Diagnostic[] = [...resolved.diagnostics];
   const report = (path: string, d: Omit<Diagnostic, "path">) =>
@@ -213,6 +221,7 @@ export const evaluate = (
   const lastFrame = 1 / ctx.fps;
 
   timeline.tracks.forEach((track, trackIndex) => {
+    if (track.hidden) return;
     const placed = track.clips
       .map((clip, clipIndex) => ({
         clip,

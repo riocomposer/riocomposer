@@ -2,8 +2,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { fromFileUrl, toFileUrl } from "../../../common/fileUrl";
-import { handleFileRequest } from "./fileProtocol";
+import { fromFileUrl, HTML_HOST_URL, toFileUrl } from "../../../common/fileUrl";
+import { handleFileRequest, withClipBootstrap } from "./fileProtocol";
 
 describe("file URLs", () => {
   it("round-trips paths with spaces, unicode and reserved characters", () => {
@@ -66,5 +66,26 @@ describe("handleFileRequest", () => {
     expect(missing.status).toBe(404);
     const folder = await handleFileRequest(new Request(toFileUrl(dir)));
     expect(folder.status).toBe(404);
+  });
+});
+
+describe("HTML clips", () => {
+  it("serves the host page at its reserved path", async () => {
+    const response = await handleFileRequest(new Request(HTML_HOST_URL));
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('<canvas id="capture"');
+  });
+
+  it("puts the bootstrap before a clip page's own scripts", () => {
+    expect(
+      withClipBootstrap(
+        "<!doctype html><html><head><script src=gsap.js></script>",
+      ),
+    ).toBe(
+      "<!doctype html><html><head><script>window.__timelines = window.__timelines || {};</script><script src=gsap.js></script>",
+    );
+    expect(withClipBootstrap("<!DOCTYPE html><p>x</p>")).toMatch(
+      /^<!DOCTYPE html><script>window.__timelines/,
+    );
   });
 });

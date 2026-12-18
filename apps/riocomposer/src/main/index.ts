@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { app, BrowserWindow, protocol } from "electron";
 import { runCli } from "../cli/rio";
 import { FILE_PROTOCOL } from "../common/fileUrl";
+import { automation, WINDOW_SIZE } from "./automation";
 import { installApplicationMenu } from "./menu";
 import { paths } from "./paths";
 import { handleFileRequest } from "./services/fs/fileProtocol";
@@ -15,6 +16,16 @@ import { StorageService } from "./services/store/StorageService";
 import { adoptLoginShellEnv } from "./shellEnv";
 
 adoptLoginShellEnv();
+
+// HTML-in-canvas, which draws HTML clips (ADRs 0016, 0028).
+app.commandLine.appendSwitch("enable-blink-features", "CanvasDrawElement");
+// A covered window would stop painting HTML clips, and the viewport would wait on them (ADR 0028).
+app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
+// Lets Claude Code and the end-to-end tests drive the app like a person (ADR 0029).
+if (automation.cdpPort) {
+  app.commandLine.appendSwitch("remote-debugging-port", automation.cdpPort);
+  app.commandLine.appendSwitch("remote-debugging-address", "127.0.0.1");
+}
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -41,8 +52,9 @@ const createRenderService = () =>
 /** The window is only a frame: the session's renderer is a view inside it. */
 const createWindow = (): BrowserWindow => {
   const window = new BrowserWindow({
-    width: 1440,
-    height: 900,
+    width: WINDOW_SIZE.width,
+    height: WINDOW_SIZE.height,
+    ...(automation.test ? { resizable: false, x: 0, y: 0 } : {}),
     minWidth: 720,
     minHeight: 480,
     show: false,

@@ -90,6 +90,34 @@ export const registerRioCommands = (
       execute: ({ zoom } = {}) =>
         editorState.setZoom(typeof zoom === "number" ? zoom : undefined),
     }),
+    ctx.commands.register<{ track?: string; open?: boolean }, unknown>({
+      id: "timeline.showKeyframes",
+      title: "Show Keyframes",
+      category,
+      description:
+        "Opens or closes the keyframe rows of a track on the timeline, or of every track when no track is given. Omit open to toggle.",
+      args: {
+        type: "object",
+        properties: {
+          track: { type: "string", description: "A track id." },
+          open: { type: "boolean" },
+        },
+      },
+      execute: async ({ track, open } = {}) => {
+        const view = await call("project", undefined);
+        const tracks = track
+          ? [track]
+          : (view.timeline?.tracks ?? []).map((t) => t.id);
+        const all = !track && open === undefined;
+        editorState.showKeyframes(
+          tracks,
+          all
+            ? !tracks.every((t) => editorState.get().openTracks.includes(t))
+            : open,
+        );
+        return { openTracks: editorState.get().openTracks };
+      },
+    }),
     ctx.commands.register<
       { project?: string; at?: number; cue?: Record<string, unknown> },
       unknown
@@ -517,6 +545,34 @@ export const registerRioCommands = (
       ["trackId"],
       (a) => ({ op: "removeTrack", trackId: a.trackId }),
       (a) => `Remove track "${a.trackId}" and its clips`,
+    ),
+    op<{
+      project?: string;
+      trackId: string;
+      name?: string | null;
+      hidden?: boolean;
+    }>(
+      "timeline.updateTrack",
+      "Update Track",
+      "Renames a track (name null removes the name) or hides it: a hidden track is not drawn, in the viewport or in renders.",
+      {
+        trackId: { type: "string" },
+        name: { type: ["string", "null"] },
+        hidden: { type: "boolean" },
+      },
+      ["trackId"],
+      (a) => ({
+        op: "updateTrack",
+        trackId: a.trackId,
+        changes: {
+          ...(a.name !== undefined ? { name: a.name } : {}),
+          ...(a.hidden !== undefined ? { hidden: a.hidden } : {}),
+        },
+      }),
+      (a) =>
+        a.hidden !== undefined
+          ? `${a.hidden ? "Hide" : "Show"} track "${a.trackId}"`
+          : `Rename track "${a.trackId}"`,
     ),
     op<{ project?: string; trackId: string; clip: never; index?: number }>(
       "timeline.insertClip",

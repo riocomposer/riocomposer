@@ -12,6 +12,7 @@ import { builtinHostExtensions } from "../../../builtin-extensions/host";
 import { BUILTIN_EXTENSIONS } from "../../../builtin-extensions/manifest";
 import { MAIN_CHAT } from "../../../common/agentChats";
 import type { Settings } from "../../../common/host-contract";
+import { automation } from "../../automation";
 import { paths } from "../../paths";
 import { createElectronTransport } from "../../rpc/electronTransport";
 import { HostServer } from "../../rpc/HostServer";
@@ -69,6 +70,8 @@ export class Session {
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
+        // A covered window would stop painting HTML clips, freezing the viewport (ADR 0028).
+        backgroundThrottling: false,
       },
     });
     this.view.setBackgroundColor("#0a0a0a");
@@ -268,6 +271,7 @@ export class Session {
         ...this.paths,
         version: this.deps.appVersion(),
         platform: process.platform,
+        test: automation.test || undefined,
       }),
       "app.openExternal": (url) => {
         if (/^https?:\/\//.test(url)) void shell.openExternal(url);

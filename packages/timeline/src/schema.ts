@@ -140,6 +140,10 @@ export const TrackSchema = z
   .object({
     id,
     name: z.string().optional(),
+    hidden: z
+      .boolean()
+      .optional()
+      .describe("A hidden track is not drawn, in the viewport or in renders."),
     clips: z.array(ClipSchema),
   })
   .strict();

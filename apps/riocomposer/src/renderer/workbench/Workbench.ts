@@ -15,6 +15,7 @@ import {
 } from "@riocomposer/ui";
 import type { HostConnection, Settings } from "../../common/host-contract";
 import { createAgentClient, createFileSystemClient } from "../host/clients";
+import type { ActivityTracker } from "./ActivityTracker";
 import { AgentChatsState } from "./AgentChatsState";
 import { AgentPromptsState } from "./AgentPromptsState";
 import { ApprovalService } from "./ApprovalService";
@@ -51,6 +52,8 @@ export class Workbench {
   readonly agentChats: AgentChatsState;
   readonly dialogs = new DialogService();
   readonly approvals = new ApprovalService();
+  /** What the screen is still catching up on; screenshots and tests wait for it (ADR 0029). */
+  readonly activity: ActivityTracker;
   readonly layout: LayoutService;
   readonly agentPrompts: AgentPromptsState;
   readonly fs: UiFileSystem;
@@ -62,14 +65,19 @@ export class Workbench {
   /** Which extension contributed each command, for listings. */
   readonly commandOwners = new Map<string, string>();
 
+  private readonly runningChats = new Set<string>();
+  private agentWork: { dispose(): void } | undefined;
+
   private constructor(
     readonly connection: HostConnection,
+    activity: ActivityTracker,
     readonly appInfo: AppInfo,
     public settings: Settings,
     layout: Layout,
     prompts: PromptInfo[],
   ) {
     this.catalog = prompts;
+    this.activity = activity;
     this.keybindings = new KeybindingRegistry({
       commands: this.commands,
       contextKeys: this.contextKeys,
@@ -130,9 +138,14 @@ export class Workbench {
     this.syncChatTabs();
     this.agentChats.onDidChange(() => this.syncChatTabs());
     this.widgets.onDidChange(() => this.placeWidgets());
+    this.approvals.onDidChange(() => this.syncAgentWork());
     connection.on("agent.event", ({ chatId, event }) => {
-      if (event.type === "state")
-        this.agentChats.setRunning(chatId, event.state.status === "running");
+      if (event.type !== "state") return;
+      const running = event.state.status === "running";
+      this.agentChats.setRunning(chatId, running);
+      if (running) this.runningChats.add(chatId);
+      else this.runningChats.delete(chatId);
+      this.syncAgentWork();
     });
 
     connection.on("settings.changed", (value) => {
@@ -152,6 +165,20 @@ export class Workbench {
     connection.on("layout.changedOnDisk", (value) => {
       if (isValidLayout(value)) this.layout.replace(value);
     });
+  }
+
+  /** A running agent is work in progress, unless it is waiting for the person to answer a card. */
+  private syncAgentWork(): void {
+    const working =
+      this.runningChats.size > 0 && this.approvals.list().length === 0;
+    if (working && !this.agentWork)
+      this.agentWork = this.activity.begin(
+        `agent ${[...this.runningChats].join(", ")}`,
+      );
+    else if (!working) {
+      this.agentWork?.dispose();
+      this.agentWork = undefined;
+    }
   }
 
   /** Puts newly registered widgets in their default parts, once. */
@@ -265,7 +292,10 @@ export class Workbench {
     );
   }
 
-  static async create(connection: HostConnection): Promise<Workbench> {
+  static async create(
+    connection: HostConnection,
+    activity: ActivityTracker,
+  ): Promise<Workbench> {
     const [appInfo, settings, stored, prompts] = await Promise.all([
       connection.invoke("app.info"),
       connection.invoke("settings.get"),
@@ -274,6 +304,7 @@ export class Workbench {
     ]);
     return new Workbench(
       connection,
+      activity,
       appInfo,
       settings,
       isValidLayout(stored) ? stored : emptyLayout(),

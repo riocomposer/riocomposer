@@ -1,8 +1,24 @@
 import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { extname } from "node:path";
 import { Readable } from "node:stream";
-import { fromFileUrl } from "../../../common/fileUrl";
+import { HTML_HOST_PATH, htmlHostPage } from "@riocomposer/compositor";
+import { fromFileUrl, HTML_CLIP_QUERY } from "../../../common/fileUrl";
+
+const CLIP_BOOTSTRAP =
+  "<script>window.__timelines = window.__timelines || {};</script>";
+
+/** Puts the bootstrap first in the page, after its doctype and `<head>` when it has them. */
+export const withClipBootstrap = (page: string): string => {
+  const head = /<head\b[^>]*>/i.exec(page);
+  if (head) {
+    const at = head.index + head[0].length;
+    return page.slice(0, at) + CLIP_BOOTSTRAP + page.slice(at);
+  }
+  const doctype = /^\s*<!doctype[^>]*>/i.exec(page);
+  const at = doctype ? doctype[0].length : 0;
+  return page.slice(0, at) + CLIP_BOOTSTRAP + page.slice(at);
+};
 
 const MIME_TYPES: Record<string, string> = {
   apng: "image/apng",
@@ -74,6 +90,19 @@ export const handleFileRequest = async (
   }
   const path = fromFileUrl(request.url);
   if (!path) return new Response("Not found", { status: 404 });
+  // The page HTML clips are drawn in, on this origin so they are drawn whole (ADR 0028).
+  if (path === HTML_HOST_PATH)
+    return new Response(
+      htmlHostPage(
+        process.env.RIO_HTML_CAPTURE === "fallback" ? "fallback" : "auto",
+      ),
+      {
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+        },
+      },
+    );
 
   let size: number;
   try {
@@ -82,6 +111,20 @@ export const handleFileRequest = async (
     size = info.size;
   } catch {
     return new Response("Not found", { status: 404 });
+  }
+
+  // An HTML clip page gets the host contract HyperFrames pages expect before their own scripts run.
+  if (
+    new URL(request.url).searchParams.has(HTML_CLIP_QUERY) &&
+    /\.html?$/i.test(path)
+  ) {
+    const page = await readFile(path, "utf8");
+    return new Response(withClipBootstrap(page), {
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+      },
+    });
   }
 
   const headers: Record<string, string> = {

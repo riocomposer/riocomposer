@@ -143,3 +143,31 @@ describe("planFrame", () => {
     expect(planAssets(plan).sort()).toEqual(["assets/a.png", "assets/b.png"]);
   });
 });
+
+describe("a param out of its schema", () => {
+  const timeline = (params: Record<string, unknown>): Timeline => ({
+    format: 3,
+    tracks: [
+      {
+        id: "t",
+        clips: [{ id: "c", module: "rect", start: 0, duration: 2, params }],
+      },
+    ],
+  });
+  const layerAt = (params: Record<string, unknown>) =>
+    planFrame(evaluate(timeline(params), 1, { fps: 30 }).layers, lookup)
+      .layers[0];
+
+  it("is clamped to its bound, and the other params keep their defaults", () => {
+    const layer = layerAt({ radius: -5 });
+    expect(layer?.params.radius).toBe(0);
+    expect(layer?.params.color).toBe("#ffffff");
+    expect(layer?.params.width).toBe(200);
+  });
+
+  it("takes its default when it is not a number out of range", () => {
+    const layer = layerAt({ width: "wide", color: "#ff0000" });
+    expect(layer?.params.width).toBe(200);
+    expect(layer?.params.color).toBe("#ff0000");
+  });
+});

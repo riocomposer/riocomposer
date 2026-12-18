@@ -170,18 +170,37 @@ export const createRiocomposerTools = (
       name: "riocomposer_screenshot",
       label: "Screenshot",
       description:
-        "Takes a screenshot of one block of the current view (or the whole window) so you can see what the user sees. Block ids come from the workbench.getState command.",
+        "Takes a screenshot of the window, one part of it (left, center, bottom, right) or the tab showing one widget, so you can see what the user sees. It waits for the screen to finish drawing first. Parts and widget ids come from the workbench.getState command.",
       parameters: object({
-        blockId: { type: "string", description: "Omit for the whole window." },
+        part: {
+          type: "string",
+          enum: ["left", "center", "bottom", "right"],
+        },
+        widget: {
+          type: "string",
+          description: "A widget id, e.g. rio.viewport; it must be on screen.",
+        },
       }),
-      execute: async ({ blockId }: { blockId?: string }) => {
+      execute: async ({ part, widget }: { part?: string; widget?: string }) => {
         const contents = deps.getWebContents();
         if (!contents) return { text: "No window is open.", isError: true };
-        const bounds = blockId
-          ? await server.requestRenderer("block.bounds", blockId)
+        const settled = await server
+          .requestRenderer("screen.whenIdle", {
+            timeoutMs: 5000,
+            ignore: ["agent"],
+          })
+          .catch(() => undefined);
+        const area = widget ? { widget } : part ? { part } : undefined;
+        const bounds = area
+          ? await server.requestRenderer("screen.bounds", area)
           : undefined;
-        if (blockId && !bounds)
-          return { text: `No block ${blockId}.`, isError: true };
+        const name = widget
+          ? `widget ${widget}`
+          : part
+            ? `the ${part} part`
+            : "the window";
+        if (area && !bounds)
+          return { text: `${name} is not on screen.`, isError: true };
         let image = await contents.capturePage(
           bounds
             ? {
@@ -194,7 +213,7 @@ export const createRiocomposerTools = (
         );
         if (image.getSize().width > 1400) image = image.resize({ width: 1400 });
         return {
-          text: `Screenshot of ${blockId ? `block ${blockId}` : "the window"}.`,
+          text: `Screenshot of ${name}.${settled && !settled.idle ? ` The screen was still busy (${settled.busy.join(", ")}).` : ""}`,
           images: [
             { data: image.toPNG().toString("base64"), mimeType: "image/png" },
           ],

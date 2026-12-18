@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evaluate } from "./evaluate";
+import { evaluate, frameAt } from "./evaluate";
 import { interpolateValue } from "./interpolate";
 import { resolveTimeline } from "./resolve";
 import type { Clip, Timeline } from "./schema";
@@ -54,6 +54,19 @@ describe("resolveTimeline", () => {
 });
 
 describe("evaluate", () => {
+  it("draws nothing from a hidden track", () => {
+    const timeline = tl([clip("a")], [clip("b")]);
+    const hidden: Timeline = {
+      ...timeline,
+      tracks: timeline.tracks.map((t, i) =>
+        i === 0 ? { ...t, hidden: true } : t,
+      ),
+    };
+    expect(
+      evaluate(hidden, 1, { fps: 30 }).layers.map((l) => l.clipId),
+    ).toEqual(["b"]);
+  });
+
   it("focuses on Brazil just before the word", () => {
     const map = clip("map", {
       duration: 20,
@@ -139,5 +152,28 @@ describe("interpolateValue", () => {
       y: 15,
     });
     expect(interpolateValue("world", "brazil", 0.9)).toBe("world");
+  });
+});
+
+describe("frameAt", () => {
+  it("is the frame a time falls in, not the nearest one", () => {
+    expect(frameAt(6.99, 30)).toBe(209);
+    expect(frameAt(209 / 30, 30)).toBe(209);
+    expect(frameAt(0, 30)).toBe(0);
+  });
+
+  it("keeps the clips of the last frame on screen just before the end", () => {
+    const timeline: Timeline = {
+      format: 3,
+      tracks: [
+        {
+          id: "t",
+          clips: [{ id: "c", module: "rect", start: 0, duration: 7 }],
+        },
+      ],
+    };
+    const frame = evaluate(timeline, 6.99, { fps: 30 });
+    expect(frame.frame).toBe(209);
+    expect(frame.layers.map((l) => l.clipId)).toEqual(["c"]);
   });
 });

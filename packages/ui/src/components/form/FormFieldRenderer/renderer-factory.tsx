@@ -223,6 +223,7 @@ export const createPatchRenderer = (context: PatchContext) => {
         editComponent={(_errors) => editResult.element}
         editFieldLifecycle={editResult.lifecycle}
         id={context.fieldState.name}
+        label={context.metadata.label}
         hint={context.metadata.description}
         validationError={context.validationError}
         isValidating={context.isValidating}

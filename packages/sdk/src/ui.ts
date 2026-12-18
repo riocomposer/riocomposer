@@ -294,6 +294,18 @@ export type HostChannel = {
 export type AppInfo = RiocomposerPaths & {
   version: string;
   platform: string;
+  /** Started with `RIOCOMPOSER_TEST=1`: no animations, a fixed window (ADR 0029). */
+  test?: boolean;
+};
+
+/**
+ * Work the screen is still catching up on, such as drawing a frame or loading a
+ * project. Screenshots and tests wait until none is left before they look (ADR 0029).
+ */
+export type ActivityApi = {
+  track<T>(label: string, work: Promise<T>): Promise<T>;
+  /** Busy until the returned disposable is disposed, e.g. while playing. */
+  begin(label: string): Disposable;
 };
 
 export type UiContext = {
@@ -337,6 +349,7 @@ export type UiContext = {
   storage: StorageApi;
   app: { info(): Promise<AppInfo> };
   dialogs: DialogsApi;
+  activity: ActivityApi;
   notify(message: string, level?: "info" | "error"): void;
   /** Opens a URL in the user's browser. */
   openExternal(url: string): Promise<void>;

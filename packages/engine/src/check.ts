@@ -214,7 +214,7 @@ export const checkWorkspace = async (
     diagnostics.push({
       severity: "info",
       message:
-        "Workspace modules were not run (the workspace is not trusted), so clips using them were not checked.",
+        "Workspace code modules were not run (the workspace is not trusted), so clips using them were not checked. HTML modules were, without their scripts.",
     });
   }
   const projects = [];

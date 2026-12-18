@@ -81,7 +81,12 @@ export type ModuleView = {
   params: Record<string, unknown>;
 };
 
-export type ModuleCode = { id: string; code: string };
+/** A workspace or project module for the renderer: bundled code, or an HTML page (ADR 0028). */
+export type ModuleCode = {
+  id: string;
+  code?: string;
+  html?: { path: string; source: string; scripts: boolean };
+};
 
 /** Everything the render page needs to draw a project, with no access to disk but its pictures. */
 export type RenderProject = {

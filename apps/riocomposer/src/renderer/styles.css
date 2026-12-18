@@ -49,3 +49,14 @@
       transparent;
   }
 }
+
+/* RIOCOMPOSER_TEST=1: nothing moves on its own, so screenshots repeat (ADR 0029). */
+.rio-test *,
+.rio-test *::before,
+.rio-test *::after {
+  animation-duration: 0s;
+  animation-delay: 0s;
+  transition-duration: 0s;
+  transition-delay: 0s;
+  caret-color: transparent;
+}

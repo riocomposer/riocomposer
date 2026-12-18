@@ -29,6 +29,8 @@ const base: Timeline = {
 const ops: TimelineOp[] = [
   { op: "addTrack", track: { id: "music" } },
   { op: "removeTrack", trackId: "fg" },
+  { op: "updateTrack", trackId: "fg", changes: { hidden: true } },
+  { op: "updateTrack", trackId: "bg", changes: { name: "Back" } },
   {
     op: "insertClip",
     trackId: "fg",

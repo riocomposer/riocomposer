@@ -26,7 +26,8 @@
     "lint": "biome check .",
     "lint:fix": "biome check . --write --unsafe",
     "prepack": "npm run build",
-    "postinstall": "install-electron"
+    "postinstall": "install-electron",
+    "e2e": "vitest run -c vitest.e2e.config.ts"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.5.2",
@@ -38,6 +39,7 @@
     "@riocomposer/core": "*",
     "@riocomposer/engine": "*",
     "@riocomposer/sdk": "*",
+    "@riocomposer/testing": "*",
     "@riocomposer/timeline": "*",
     "@riocomposer/ui": "*",
     "@tailwindcss/vite": "^4.3.5",

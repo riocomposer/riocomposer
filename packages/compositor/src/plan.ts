@@ -55,8 +55,38 @@ const withDefaults = (
   def: ModuleDefinition,
   params: Record<string, unknown>,
 ): Record<string, unknown> => {
-  const parsed = def.params.safeParse(params);
-  return parsed.success ? (parsed.data as Record<string, unknown>) : params;
+  let current = params;
+  for (let tries = 0; tries <= Object.keys(params).length; tries++) {
+    const parsed = def.params.safeParse(current);
+    if (parsed.success) return parsed.data as Record<string, unknown>;
+    // One bad param must not cost the others their defaults: a number out of
+    // range (often a binding past its map) is clamped, anything else dropped
+    // so its default applies.
+    const next = { ...current };
+    let changed = false;
+    for (const issue of parsed.error.issues) {
+      const name = issue.path[0];
+      if (typeof name !== "string" || !(name in next)) continue;
+      const value = next[name];
+      const bound =
+        issue.code === "too_big"
+          ? issue.maximum
+          : issue.code === "too_small"
+            ? issue.minimum
+            : undefined;
+      if (
+        typeof value === "number" &&
+        typeof bound === "number" &&
+        issue.path.length === 1
+      )
+        next[name] = bound;
+      else delete next[name];
+      changed = true;
+    }
+    if (!changed) break;
+    current = next;
+  }
+  return params;
 };
 
 /**
@@ -107,6 +137,7 @@ export const planFrame = (
     const assets = def.assets?.(all as never) ?? [];
     const key = JSON.stringify([
       layer.module,
+      def.html ?? null,
       params,
       def.dynamic ? layer.localTime : null,
       layer.cues ?? null,

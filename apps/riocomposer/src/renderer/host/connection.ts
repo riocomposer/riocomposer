@@ -1,3 +1,4 @@
+import type { ActivityApi } from "@riocomposer/sdk";
 import type {
   HostBridge,
   HostConnection,
@@ -10,8 +11,13 @@ declare global {
   }
 }
 
-export const createHostConnection = (bridge: HostBridge): HostConnection => ({
-  invoke: (method, ...args) => bridge.invoke(method, args) as never,
+/** Every call to the host counts as activity until it answers (ADR 0029). */
+export const createHostConnection = (
+  bridge: HostBridge,
+  activity: ActivityApi,
+): HostConnection => ({
+  invoke: (method, ...args) =>
+    activity.track(`host ${method}`, bridge.invoke(method, args)) as never,
   on: (event, listener) =>
     bridge.on(event, listener as (payload: unknown) => void),
 });

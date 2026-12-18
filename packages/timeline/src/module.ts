@@ -76,6 +76,13 @@ export type DrawContext<P = Record<string, unknown>> = {
 
 export type Size = { width: number; height: number };
 
+export type HtmlPage = {
+  /** Where the page is: its URL where it is drawn, its file where it is only checked. */
+  page: string;
+  /** Whether its scripts may run (the workspace is trusted). */
+  scripts: boolean;
+};
+
 /**
  * What a module file exports by default. A visual module draws with `draw`;
  * effects, transitions and generators may instead be a `shader`.
@@ -98,6 +105,8 @@ export type ModuleDefinition<P extends z.ZodObject = z.ZodObject> = {
    * `u<Name>` (a colour param as `vec4`). Write the result to `o`.
    */
   shader?: string;
+  /** An HTML page drawn by Chromium as the clip's full-frame picture (ADRs 0016, 0028). */
+  html?: HtmlPage;
   /** The picture changes with time even when the params do not (so it is redrawn every frame). */
   dynamic?: boolean;
   /** Paths of the assets it uses, from its params, so they are loaded before drawing. */

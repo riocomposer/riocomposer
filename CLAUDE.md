@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-**Where Rio is going:** Riocomposer is becoming Rio, an AI video editor. `docs/ROADMAP.md` says what milestone we are on and what's next; update it as milestones move. Read `docs/adr/` (architecture decisions, indexed in its README) before changing the architecture, and add an ADR when you decide something a future reader would question. Every milestone ends with a HyperFrames comparison in `docs/benchmarks/`. The full design is `docs/superpowers/specs/2026-12-15-rio-architecture-design.md`.
+**Where Rio is going:** Riocomposer is becoming Rio, an AI video editor. `docs/ROADMAP.md` says what milestone we are on and what's next; update it as milestones move. Read `docs/adr/` (architecture decisions, indexed in its README) before changing the architecture, and add an ADR when you decide something a future reader would question. Every milestone ends with a HyperFrames comparison in `docs/benchmarks/`. **Every feature gets a demo project** in the examples repository, `../riocomposer-examples` (a Rio workspace; its `README.md` lists the demos): when a feature lands, add or update `projects/<feature>/` there with a `README.md` saying what to look at, then run `rio check` and `rio snapshot` in it. A feature is not done until its demo is. **Use the feature before you say it works** (ADR 0029, the `rio-dev` skill): the rio-dev MCP server launches the app on a copy of a demo and lets you click, drag, type and look as the user would. Write what you did into the demo's `scenario.json` and run `npm run e2e` in `apps/riocomposer`. The full design is `docs/superpowers/specs/2026-12-15-rio-architecture-design.md`.
 
 ## What this repo is
 
@@ -16,9 +16,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Prompts live in one catalog.** `PromptManager` (`main/services/prompts/`) owns every prompt; the built-in ones are in `catalog.ts`, with `{{variables}}` where data goes. Code asks for a prompt by id and only supplies data. `settings.views.overrides.<id>.agentPrompt` is the other source. All are listed read-only in the Prompts widget.
 - **Widgets have actions.** `WidgetDefinition.actions` is a list of `{ command, title, icon }` shown in the part's header while the widget's tab is active. A button only runs a command. The status bar takes items at its left and right ends (`ctx.statusBar.register`).
 
-**Rio's model lives in two packages.** `packages/timeline` (`@riocomposer/timeline`) is pure TypeScript with no Node or DOM: the file schemas and format versions, script markers and word alignment, time resolution, `evaluate(timeline, t)`, and undoable `applyOp`/`History`. `packages/engine` (`@riocomposer/engine`, Node) loads workspaces and projects from disk, bundles workspace modules with esbuild, checks projects and scaffolds new ones. The `rio` command (`apps/riocomposer/bin/rio.js`, `src/cli/rio.ts`) opens the app (`rio <folder>`) or runs `rio new`, `rio check`, `rio timeline` headless; `rio render` and `rio snapshot` run in the app's Electron without the workbench. Every render (CLI, `rio.exportVideo`, the agent's `rio_look`) is a hidden window on `renderer/render.html`, run by the main process's `RenderService` and offered to host halves as `HostContext.render` (ADR 0026). The `rio` built-in (`builtin-extensions/rio/`) is the app side: its host half owns the open workspace, the file watcher and undo; its UI half is the Rio widgets (workspace, viewport, timeline, inspector) and the `rio.*`/`timeline.*` commands and its status items.
+**Rio's model lives in two packages.** `packages/timeline` (`@riocomposer/timeline`) is pure TypeScript with no Node or DOM: the file schemas and format versions, script markers and word alignment, time resolution, `evaluate(timeline, t)`, and undoable `applyOp`/`History`. `packages/engine` (`@riocomposer/engine`, Node) loads workspaces and projects from disk, bundles workspace modules with esbuild, checks projects and scaffolds new ones. The `rio` command (`apps/riocomposer/bin/rio.js`, `src/cli/rio.ts`) opens the app (`rio <folder>`) or runs `rio new`, `rio check`, `rio timeline` headless; `rio render` and `rio snapshot` run in the app's Electron without the workbench. Every render (CLI, `rio.exportVideo`, the agent's `rio_look`) is a hidden window on `renderer/render.html`, run by the main process's `RenderService` and offered to host halves as `HostContext.render` (ADR 0026). The `rio` built-in (`builtin-extensions/rio/`) is the app side: its host half owns the open workspace, the file watcher and undo; its UI half is the Rio widgets (workspace, viewport, timeline, inspector) and the `rio.*`/`timeline.*` commands and its status items. HTML clips (ADR 0028) are `.html` modules drawn by `HtmlHost` (`packages/compositor`) in a host page the file protocol serves at `/__rio/html-host.html`; read the ADR before touching how that iframe is styled or when its pages are removed, as Chromium throttles or crashes otherwise. The timeline lays everything out in timeline coordinates once and lets the browser scroll it: what stays in view while scrolling (the names column, the ruler, clip names) is CSS `position: sticky`, never a position computed from the scroll offset in React, which lags a frame and wobbles (clips are `overflow: clip`, not `hidden`, so their names can stick).
 
 The foundations live in `packages/ui` (`@riocomposer/ui`: theming, commands, keybindings, components including `DataGrid`, `SchemaForm` and `Markdown`), `packages/core` (`@riocomposer/core`: the Zod-based `schema` builder) and `packages/sdk` (`@riocomposer/sdk`: the contract between the built-ins and the shell).
+
+## Testing in the running app
+
+`@riocomposer/testing` (`packages/testing`) drives the real app through Chromium's debugging port (`RIOCOMPOSER_CDP_PORT`; `RIOCOMPOSER_TEST=1` fixes the window and stops animations). It uses the accessibility tree, real mouse and keyboard events, `window.__rio` (commands and `whenIdle()`, `renderer/automation.ts`) and a scripted fake model for the agent. Claude Code reaches it through the rio-dev MCP server in `.mcp.json`. The tests are `apps/riocomposer/e2e/*.e2e.ts` plus every demo's `scenario.json`. So that this keeps working:
+
+- **Every control has a role and an accessible name** that a person would use ("title", "Edit saturation", "Track html"). Name new controls; never make a test reach for CSS or coordinates.
+- **Async work the screen waits on reports itself** through `ctx.activity.track(label, promise)` (or `begin` for ongoing work like playback). Host calls are counted already. Otherwise screenshots and tests look too early.
 
 ## Daily commands
 
@@ -26,7 +33,8 @@ The foundations live in `packages/ui` (`@riocomposer/ui`: theming, commands, key
 - `npm run lint:fix` — Biome with auto-fix.
 - `npm run build` — Turbo build.
 - `npm run test` — Vitest. Test files use `.test.ts`.
-- `npm run dev` — run the Electron app in dev mode.
+- `npm run dev` — run the Electron app in dev mode (`RIOCOMPOSER_CDP_PORT=9222 npm run dev -w riocomposer` lets the rio-dev tools attach; the root script goes through Turbo, which drops the variable).
+- `npm run e2e -w riocomposer` — the end-to-end tests and the demos' scenarios, against the built app (build first).
 
 **After every change, run `typecheck`, `lint:fix`, AND `build`.** Build catches things that typecheck does not — package re-export drift and renderer bundling. The app typechecks against the packages' `dist`, so rebuild them after changing a package.
 
@@ -40,6 +48,7 @@ Turborepo monorepo (npm workspaces).
   - `src/renderer` — the workbench: `WidgetRegistry`, `LayoutService`, the left bar (`ActivityBar`), the parts (`PartView`), chat tabs kept in step with `AgentChatsState` by `Workbench`, the status bar and overlays.
   - `src/builtin-extensions` — rio, chat (the chat tabs' widget), prompts, settings; each registers its widgets, status items and commands at startup, using only `@riocomposer/sdk`, `@riocomposer/ui` and `@riocomposer/core`. A new feature is usually a new built-in: add it to `manifest.ts` and `ui.ts`.
 - `packages/ui`, `packages/core`, `packages/sdk` — see above. Internal: nothing outside this repo codes against them.
+- `packages/testing` — drives the running app for Claude Code (the rio-dev MCP server) and the end-to-end tests.
 
 ## Conventions
 

@@ -356,6 +356,54 @@ describe("modules", () => {
   });
 });
 
+describe("HTML modules", () => {
+  const card = `<script type="application/json" id="rio-module">{ "title": "Card", "params": { "heading": { "type": "string" } } }</script>
+<h1 data-rio-text="heading"></h1><script>window.ran = 1</script>`;
+
+  it("load in an untrusted workspace, saying their scripts wait for trust", async () => {
+    await write("modules/card.html", card);
+    await write("modules/intro/index.html", "<title>Intro</title><p>hi</p>");
+    await write("modules/intro/helper.js", "throw new Error('not a module')");
+    const ws = await loadWorkspace(root, { runModules: false });
+    expect(ws.modules.get("card")?.title).toBe("Card");
+    expect(ws.modules.get("card")?.definition.html?.scripts).toBe(false);
+    expect(ws.modules.get("intro")?.title).toBe("Intro");
+    expect(ws.modules.has("intro/helper")).toBe(false);
+    expect(ws.diagnostics.map((d) => d.severity)).toEqual(["info"]);
+  });
+
+  it("check clips against their params and warn about 3D transforms", async () => {
+    await write("modules/card.html", card);
+    await write(
+      "modules/spin.html",
+      "<style>.a { transform: rotateY(20deg) }</style>",
+    );
+    await createProject(root, "p");
+    await setTimeline("p", {
+      format: 2,
+      tracks: [
+        {
+          id: "t",
+          clips: [
+            {
+              id: "a",
+              module: "card",
+              start: 0,
+              duration: 1,
+              params: { heading: 3 },
+            },
+          ],
+        },
+      ],
+    } as unknown as Timeline);
+    const ws = await loadWorkspace(root, trusted);
+    expect(ws.modules.get("card")?.definition.html?.scripts).toBe(true);
+    expect(ws.diagnostics.some((d) => /rotateY/.test(d.message))).toBe(true);
+    const diagnostics = checkProject(await loadProject(ws, "p"));
+    expect(diagnostics.some((d) => d.path?.includes("heading"))).toBe(true);
+  });
+});
+
 describe("saving", () => {
   it("refuses to write a timeline made by a newer Rio", async () => {
     await createProject(root, "p");

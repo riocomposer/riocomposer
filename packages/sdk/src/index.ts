@@ -37,6 +37,7 @@ export type {
 } from "./common/prompt";
 export type { ViewOverride, ViewsSettings } from "./common/view";
 export {
+  type ActivityApi,
   type AgentChatPromptsApi,
   type AgentPrompt,
   type AgentPromptChip,

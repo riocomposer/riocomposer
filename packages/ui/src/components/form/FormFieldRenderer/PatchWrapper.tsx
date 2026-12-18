@@ -34,6 +34,8 @@ interface PatchWrapperProps {
   editComponent: EditComponentRenderer;
   editFieldLifecycle?: EditFieldLifecycle;
   id?: string;
+  /** The field's label, so the field has an accessible name ("Edit heading") to be found by. */
+  label?: string;
   hint?: string;
   validationError?: string;
   isValidating?: boolean;
@@ -57,6 +59,7 @@ export const PatchWrapper: React.FC<PatchWrapperProps> = ({
   editComponent,
   editFieldLifecycle,
   id,
+  label,
   hint,
   validationError,
   isValidating,
@@ -271,7 +274,7 @@ export const PatchWrapper: React.FC<PatchWrapperProps> = ({
         onMouseUp={handleMouseUp}
         role="button"
         tabIndex={isEditing ? -1 : 0}
-        aria-label="Click to edit"
+        aria-label={label ? `Edit ${label}` : "Click to edit"}
         aria-hidden={isEditing}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
@@ -284,8 +287,11 @@ export const PatchWrapper: React.FC<PatchWrapperProps> = ({
 
       {/* Edit mode - input wrapper */}
       {/* Use visibility:hidden instead of display:none so scrollHeight works for textarea auto-sizing */}
+      {/* biome-ignore lint/a11y/useSemanticElements: a fieldset brings its own border, padding and disabled semantics; this only names the field's input */}
       <div
         className={isEditing ? "relative" : "invisible absolute inset-0"}
+        role="group"
+        aria-label={label}
         onInput={autoCommit ? undefined : handleUserModification}
         onChange={autoCommit ? undefined : handleUserModification}
         aria-hidden={!isEditing}

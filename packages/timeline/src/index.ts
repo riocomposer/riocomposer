@@ -14,15 +14,24 @@ export {
   evaluateParams,
   type Frame,
   followState,
+  frameAt,
   type Layer,
 } from "./evaluate";
 export { CURRENT_FORMAT, type ParsedFile, parseFile, UPGRADES } from "./format";
 export { History } from "./history";
+export {
+  type HtmlModuleMeta,
+  htmlHasScripts,
+  htmlModuleWarnings,
+  type ParsedHtmlModule,
+  parseHtmlModule,
+} from "./htmlModule";
 export { ease, interpolateValue } from "./interpolate";
 export {
   type Canvas2D,
   type DrawContext,
   defineModule,
+  type HtmlPage,
   type ImageLike,
   MODULE_KINDS,
   type ModuleDefinition,

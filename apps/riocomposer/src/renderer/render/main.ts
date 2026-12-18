@@ -1,4 +1,4 @@
-import { Compositor } from "@riocomposer/compositor";
+import { Compositor, HtmlHost } from "@riocomposer/compositor";
 import type { RenderedFrame, RenderResult } from "@riocomposer/sdk/host";
 import {
   BUILTIN_MODULES,
@@ -15,12 +15,12 @@ import {
   StreamTarget,
 } from "mediabunny";
 import {
-  importModule,
+  loadModule,
   pictureLoader,
 } from "../../builtin-extensions/rio/moduleLoading";
 import type { RenderProject } from "../../builtin-extensions/rio/protocol";
 import { resolveProject } from "../../builtin-extensions/rio/resolveProject";
-import { toFileUrl } from "../../common/fileUrl";
+import { HTML_HOST_URL, toFileUrl } from "../../common/fileUrl";
 import type { RenderBridge } from "../../common/render-contract";
 
 const api = (window as unknown as { rioRender: RenderBridge }).rioRender;
@@ -34,9 +34,10 @@ const run = async (): Promise<RenderResult> => {
   const warnings = new Set<string>();
 
   const own = new Map<string, ModuleDefinition>();
-  for (const { id, code } of project.modules) {
+  for (const module of project.modules) {
+    const { id } = module;
     try {
-      own.set(id, await importModule(code));
+      own.set(id, await loadModule(module));
     } catch (error) {
       warnings.add(`Module "${id}" did not load: ${(error as Error).message}`);
     }
@@ -48,6 +49,16 @@ const run = async (): Promise<RenderResult> => {
     height: file.height,
   });
   compositor.setModules((id) => own.get(id) ?? BUILTIN_MODULES[id]);
+  const html = new HtmlHost({ url: HTML_HOST_URL });
+  compositor.setHtml(html);
+  let drewHtml = false;
+  const finishHtml = () => {
+    if (drewHtml && html.mode === "fallback")
+      warnings.add(
+        `HTML clips were drawn with the fallback (${html.fallbackReason}), which leaves out some of what a page can draw.`,
+      );
+    html.dispose();
+  };
   compositor.setAssets(
     pictureLoader(async (path) => toFileUrl(path), project.dir, project.root),
   );
@@ -60,6 +71,8 @@ const run = async (): Promise<RenderResult> => {
     for (const id of stats.missing) warnings.add(`No module "${id}".`);
     for (const src of stats.missingAssets)
       warnings.add(`The picture "${src}" did not load.`);
+    for (const message of stats.htmlErrors) warnings.add(message);
+    if (stats.html) drewHtml = true;
   };
 
   if (output.kind === "frames") {
@@ -82,6 +95,7 @@ const run = async (): Promise<RenderResult> => {
       api.progress(pictures.length / output.times.length);
     }
     compositor.dispose();
+    finishHtml();
     return {
       frames: pictures.length,
       ms: performance.now() - started,
@@ -123,6 +137,7 @@ const run = async (): Promise<RenderResult> => {
   }
   await video.finalize();
   compositor.dispose();
+  finishHtml();
   return {
     frames: count,
     ms: performance.now() - started,

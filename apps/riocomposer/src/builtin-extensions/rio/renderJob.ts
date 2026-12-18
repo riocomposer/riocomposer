@@ -1,6 +1,21 @@
-import type { LoadedProject } from "@riocomposer/engine";
+import type { LoadedProject, ModuleInfo } from "@riocomposer/engine";
 import type { Timeline } from "@riocomposer/timeline";
-import type { RenderProject, ScriptMarkerView } from "./protocol";
+import type { ModuleCode, RenderProject, ScriptMarkerView } from "./protocol";
+
+/** The project's own modules as the renderer loads them; HTML pages run their scripts only in a trusted workspace. */
+export const moduleCodesOf = (project: LoadedProject): ModuleCode[] =>
+  [...project.modules.values()].flatMap((m: ModuleInfo): ModuleCode[] =>
+    m.html
+      ? [
+          {
+            id: m.id,
+            html: { ...m.html, scripts: !project.workspace.modulesSkipped },
+          },
+        ]
+      : m.code !== undefined
+        ? [{ id: m.id, code: m.code }]
+        : [],
+  );
 
 /** The script's markers with their spoken times and cues. */
 export const scriptMarkersOf = (project: LoadedProject): ScriptMarkerView[] =>
@@ -27,9 +42,7 @@ export const renderProjectOf = (
     file: project.file,
     timeline,
     scriptMarkers: scriptMarkersOf(project),
-    modules: [...project.modules.values()]
-      .filter((m) => m.code !== undefined)
-      .map((m) => ({ id: m.id, code: m.code as string })),
+    modules: moduleCodesOf(project),
   };
 };
 

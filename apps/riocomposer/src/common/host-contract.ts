@@ -176,7 +176,17 @@ export type RendererMethods = {
     title: string,
     actions: ProposedAction[],
   ) => ProposalOutcome[];
-  "block.bounds": (blockId: string) => BlockBounds | undefined;
+  /** Where a part (`left`, `center`, `bottom`, `right`) or a widget's tab is on screen. */
+  "screen.bounds": (area: {
+    part?: string;
+    widget?: string;
+  }) => BlockBounds | undefined;
+  /** Resolves when the screen has caught up with its work (ADR 0029). */
+  "screen.whenIdle": (options: { timeoutMs: number; ignore?: string[] }) => {
+    idle: boolean;
+    waitedMs: number;
+    busy: string[];
+  };
   "dialogs.confirm": (title: string, message?: string) => boolean;
   "dialogs.input": (
     title: string,

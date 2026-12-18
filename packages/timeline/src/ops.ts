@@ -18,6 +18,12 @@ export type TimelineOp =
       index?: number;
     }
   | { op: "removeTrack"; trackId: string }
+  | {
+      op: "updateTrack";
+      trackId: string;
+      /** null removes the name; hidden false shows the track again. */
+      changes: { name?: string | null; hidden?: boolean };
+    }
   | { op: "insertClip"; trackId: string; clip: Clip; index?: number }
   | { op: "removeClip"; clipId: string }
   | {
@@ -116,6 +122,29 @@ const apply = (timeline: Timeline, op: TimelineOp): OpResult => {
           track: timeline.tracks[index] as Track,
           index,
         },
+      };
+    }
+    case "updateTrack": {
+      const index = trackIndexOf(timeline, op.trackId);
+      const track = timeline.tracks[index] as Track;
+      const next: Track = { ...track };
+      const previous: { name?: string | null; hidden?: boolean } = {};
+      if (op.changes.name !== undefined) {
+        previous.name = track.name ?? null;
+        if (op.changes.name === null) delete next.name;
+        else next.name = op.changes.name;
+      }
+      if (op.changes.hidden !== undefined) {
+        previous.hidden = track.hidden ?? false;
+        if (op.changes.hidden) next.hidden = true;
+        else delete next.hidden;
+      }
+      return {
+        timeline: {
+          ...timeline,
+          tracks: timeline.tracks.map((t, i) => (i === index ? next : t)),
+        },
+        inverse: { op: "updateTrack", trackId: op.trackId, changes: previous },
       };
     }
     case "insertClip": {

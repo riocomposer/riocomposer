@@ -2,7 +2,6 @@ import { type BaseSchema, schema } from "@riocomposer/core";
 import type { WidgetProps } from "@riocomposer/sdk";
 import {
   type Clip,
-  evaluateParams,
   isBinding,
   isFollow,
   isKeyframes,
@@ -16,7 +15,7 @@ import { editorState, useEditorState } from "./editorState";
 import { ProjectInfo } from "./ProjectInfo";
 import type { ProjectView } from "./protocol";
 import { useProjectModules } from "./rendererModules";
-import { resolveProject } from "./resolveProject";
+import { evaluateAt } from "./resolveProject";
 import { useRio } from "./useRio";
 
 type JsonField = {
@@ -348,28 +347,4 @@ export const InspectorWidget = ({ ctx }: WidgetProps) => {
       )}
     </div>
   );
-};
-
-/** The values the form shows: literals as written, animated params as they are at the playhead. */
-const evaluateAt = (
-  project: ProjectView,
-  clip: Clip,
-  def: ModuleDefinition,
-  span: { start: number; end: number },
-  time: number,
-): Record<string, unknown> => {
-  const resolved = resolveProject(project);
-  if (!resolved) return {};
-  const duration = span.end - span.start;
-  const local = Math.max(0, Math.min(time - span.start, duration));
-  const values = evaluateParams(
-    clip.params,
-    local,
-    { start: span.start, duration },
-    resolved,
-    () => undefined,
-    "params",
-  );
-  const parsed = def.params.safeParse(values);
-  return parsed.success ? (parsed.data as Record<string, unknown>) : values;
 };

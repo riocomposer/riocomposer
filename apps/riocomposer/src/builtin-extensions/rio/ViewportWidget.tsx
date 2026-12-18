@@ -1,9 +1,14 @@
-import { Compositor, type RenderStats } from "@riocomposer/compositor";
+import {
+  Compositor,
+  HtmlHost,
+  type RenderStats,
+} from "@riocomposer/compositor";
 import type { WidgetProps } from "@riocomposer/sdk";
-import { evaluate } from "@riocomposer/timeline";
+import { evaluate, frameAt } from "@riocomposer/timeline";
 import { Button } from "@riocomposer/ui";
 import { ChevronLeft, ChevronRight, Pause, Play, SkipBack } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { HTML_HOST_URL } from "../../common/fileUrl";
 import { editorState, useEditorState } from "./editorState";
 import { assetLoader, useProjectModules } from "./rendererModules";
 import { resolveProject } from "./resolveProject";
@@ -42,25 +47,29 @@ export const ViewportWidget = ({ ctx, isFocused }: WidgetProps) => {
       editorState.setProject(project.name, project.duration, file.fps);
   }, [project, file]);
 
+  // The compositor lives as long as the canvas and the video's size: an edit hands the
+  // viewport a new project object, and rebuilding the GPU state for it would blank the frame.
+  const width = file?.width;
+  const height = file?.height;
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || !file) return;
+    if (!canvas || !width || !height) return;
     try {
-      const compositor = new Compositor(canvas, {
-        width: file.width,
-        height: file.height,
-      });
+      const compositor = new Compositor(canvas, { width, height });
       compositor.setModules(modulesRef.current.lookup);
+      const html = new HtmlHost({ url: HTML_HOST_URL });
+      compositor.setHtml(html);
       setCompositor(compositor);
       setError(undefined);
       return () => {
         compositor.dispose();
+        html.dispose();
         setCompositor(undefined);
       };
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [file]);
+  }, [width, height]);
 
   useEffect(() => {
     compositor?.setModules(modules.lookup);
@@ -90,7 +99,9 @@ export const ViewportWidget = ({ ctx, isFocused }: WidgetProps) => {
             resolved,
           },
         );
-        setStats(await compositor.render(frame));
+        setStats(
+          await ctx.activity.track("drawing a frame", compositor.render(frame)),
+        );
       } catch (e) {
         setError((e as Error).message);
       } finally {
@@ -102,7 +113,13 @@ export const ViewportWidget = ({ ctx, isFocused }: WidgetProps) => {
       }
     };
     void draw();
-  }, [compositor, project, file, resolved, editor.time, modules]);
+  }, [ctx, compositor, project, file, resolved, editor.time, modules]);
+
+  useEffect(() => {
+    if (!editor.playing) return;
+    const playing = ctx.activity.begin("playback");
+    return () => playing.dispose();
+  }, [ctx, editor.playing]);
 
   useEffect(() => {
     if (!isFocused) return;
@@ -212,7 +229,7 @@ export const ViewportWidget = ({ ctx, isFocused }: WidgetProps) => {
         </div>
         <span className="selectable font-mono text-xs tabular-nums">
           {clock(editor.time)} / {clock(project.duration)} · f
-          {Math.round(editor.time * file.fps)}
+          {frameAt(editor.time, file.fps)}
         </span>
         {stats && (
           <span
@@ -230,6 +247,16 @@ export const ViewportWidget = ({ ctx, isFocused }: WidgetProps) => {
               <span className="text-warning">
                 {" "}
                 · missing {stats.missingAssets.join(", ")}
+              </span>
+            )}
+            {stats.htmlErrors.length > 0 && (
+              <span
+                className="text-warning"
+                title={stats.htmlErrors.join("\n")}
+              >
+                {" "}
+                · {stats.htmlErrors.length} HTML clip
+                {stats.htmlErrors.length > 1 ? "s" : ""} not drawn
               </span>
             )}
           </span>

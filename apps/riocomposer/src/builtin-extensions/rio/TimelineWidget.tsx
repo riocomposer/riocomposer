@@ -1,10 +1,20 @@
 import type { WidgetProps } from "@riocomposer/sdk";
 import type { Clip, ClipSpan, Marker, Time } from "@riocomposer/timeline";
 import { cn, ListSkeleton } from "@riocomposer/ui";
-import { Flag, Mic } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  Eye,
+  EyeOff,
+  Flag,
+  Mic,
+} from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { editorState, useEditorState } from "./editorState";
+import { Diamond, KeyframeRow } from "./KeyframeRow";
+import { clipKeyTimes, removeKeyframe, trackRows } from "./keyframeRows";
 import { useProjectModules } from "./rendererModules";
+import { evaluateAt, resolveProject } from "./resolveProject";
 import { type DragMode, dragClip } from "./timelineDrag";
 import {
   clampZoom,
@@ -43,9 +53,6 @@ const clipLook = (kind: string | undefined, selected: boolean) => {
       : "border-info/40 bg-info/15 hover:bg-info/25",
   };
 };
-
-/** Width of the column of track names, in pixels. */
-const NAMES = 132;
 
 const cueText = (cue: Record<string, unknown> | undefined) =>
   cue
@@ -97,11 +104,16 @@ export const TimelineWidget = ({ ctx }: WidgetProps) => {
   const modules = useProjectModules(ctx, project?.name, project);
   const editor = useEditorState();
   const scrollerRef = useRef<HTMLDivElement>(null);
+  const NAMES = editor.namesWidth;
+  const [resizing, setResizing] = useState<{
+    pointer: number;
+    x0: number;
+    w0: number;
+  }>();
   const [viewWidth, setViewWidth] = useState(0);
   const [drag, setDrag] = useState<Drag>();
   const [markerDrag, setMarkerDrag] = useState<MarkerDrag>();
   const [ruler, setRuler] = useState<RulerDrag>();
-  const [scrollLeft, setScrollLeft] = useState(0);
   /** A scroll to apply once the new zoom has laid out. */
   const pendingScroll = useRef<number | undefined>(undefined);
   const hasProject = Boolean(project);
@@ -238,14 +250,82 @@ export const TimelineWidget = ({ ctx }: WidgetProps) => {
       });
   };
 
+  /** The names column's right edge: drag it to make the column wider or narrower. */
+  const resizer = (
+    // biome-ignore lint/a11y/noStaticElementInteractions: a pointer-only drag handle
+    <span
+      title="Drag to resize the names column"
+      className={cn(
+        "absolute top-0 -right-1 bottom-0 z-10 w-2 cursor-col-resize hover:bg-info/30",
+        resizing && "bg-info/40",
+      )}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        setResizing({ pointer: e.pointerId, x0: e.clientX, w0: NAMES });
+      }}
+      onPointerMove={(e) => {
+        if (resizing && e.pointerId === resizing.pointer)
+          editorState.setNamesWidth(resizing.w0 + e.clientX - resizing.x0);
+      }}
+      onPointerUp={() => setResizing(undefined)}
+      onDoubleClick={() => editorState.setNamesWidth(160)}
+    />
+  );
   const tracks = [...(timeline?.tracks ?? [])].reverse();
   const playhead = px(editor.time);
+  const resolved = resolveProject(project);
+  const resolve = (t: Time) => resolved?.time(t);
+  const setParam = (clipId: string, name: string, value: unknown) =>
+    void run("timeline.setParam", {
+      project: project.name,
+      clipId,
+      name,
+      value,
+    });
+  const valueAt = (clip: Clip, param: string) => {
+    const def = modules.lookup(clip.module);
+    const span = project.clips[clip.id];
+    const raw = clip.params?.[param];
+    if (!def || !span) return raw;
+    return evaluateAt(project, clip, def, span, editor.time)[param] ?? raw;
+  };
+  const keyCandidates = [
+    editor.time,
+    ...markers.map(([, t]) => t),
+    ...Object.values(project.clips).flatMap((s) => (s ? [s.start, s.end] : [])),
+  ];
+  const removeSelectedKey = () => {
+    const key = editor.selectedKey;
+    if (!key) return;
+    const clip = timeline?.tracks
+      .flatMap((t) => t.clips)
+      .find((c) => c.id === key.clipId);
+    if (!clip) return;
+    setParam(clip.id, key.param, removeKeyframe(clip, key.param, key.index));
+    editorState.selectKey(undefined);
+  };
 
   return (
     <div
       ref={scrollerRef}
-      className="relative h-full select-none overflow-auto text-sm"
-      onScroll={(e) => setScrollLeft(e.currentTarget.scrollLeft)}
+      role="application"
+      aria-label="Timeline. Delete removes the selected keyframe."
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: focusable so Delete removes the selected keyframe
+      tabIndex={0}
+      className="relative h-full select-none overflow-auto text-sm outline-none"
+      onKeyDown={(e) => {
+        if (
+          (e.key === "Delete" || e.key === "Backspace") &&
+          editor.selectedKey &&
+          !(e.target as HTMLElement).closest(
+            "input, textarea, select, [contenteditable]",
+          )
+        ) {
+          e.preventDefault();
+          removeSelectedKey();
+        }
+      }}
       onWheel={(e) => {
         if (!e.ctrlKey && !e.metaKey) return;
         zoomTo(
@@ -256,7 +336,7 @@ export const TimelineWidget = ({ ctx }: WidgetProps) => {
       }}
     >
       <div
-        className="relative"
+        className="relative flex flex-col"
         style={{ width: NAMES + laneWidth, minHeight: "100%" }}
         onPointerDown={(e) => {
           if (e.target === e.currentTarget) editorState.select(undefined);
@@ -268,6 +348,7 @@ export const TimelineWidget = ({ ctx }: WidgetProps) => {
             className="sticky left-0 z-10 flex shrink-0 flex-col justify-center border-r bg-card px-3"
             style={{ width: NAMES }}
           >
+            {resizer}
             <span
               className="font-mono text-base tabular-nums"
               title="Playhead (minutes:seconds:frames)"
@@ -441,97 +522,219 @@ export const TimelineWidget = ({ ctx }: WidgetProps) => {
           </div>
         </div>
 
-        {tracks.map((track, index) => (
-          <div key={track.id} className="flex h-10 border-b">
-            <div
-              className="sticky left-0 z-[16] flex shrink-0 items-center border-r bg-card px-3 text-muted-foreground text-xs"
-              style={{ width: NAMES }}
-              title={
-                index === 0 ? "The top track is drawn in front." : undefined
-              }
-            >
-              <span className="truncate">{track.name ?? track.id}</span>
-            </div>
-            <div
-              className="relative my-1"
-              style={{ width: laneWidth }}
-              onPointerDown={(e) => {
-                editorState.select(undefined);
-                editorState.seek(timeAt(e.clientX));
-              }}
-            >
-              {track.clips.map((clip) => {
-                const placed = project.clips[clip.id];
-                if (!placed) return null;
-                const live =
-                  drag?.clip.id === clip.id ? result(drag).span : placed;
-                const selected = editor.selected === clip.id;
-                const anchored = typeof clip.start !== "number";
-                const kind = modules.lookup(clip.module)?.kind;
-                const look = clipLook(kind, selected);
-                return (
-                  // biome-ignore lint/a11y/useSemanticElements: a clip is dragged, and holds its own resize handle
-                  <div
-                    key={clip.id}
-                    role="button"
-                    tabIndex={0}
+        {tracks.map((track, index) => {
+          const rows = trackRows(track, project.clips, resolve);
+          const open = rows.length > 0 && editor.openTracks.includes(track.id);
+          return (
+            <div key={track.id}>
+              {/* Each cell draws its own divider: the names cell sits over the playhead, so no line shows through it. */}
+              {/* biome-ignore lint/a11y/useSemanticElements: a fieldset would bring a border and padding to a timeline row; the group only names the track */}
+              <div
+                className="flex h-10"
+                role="group"
+                aria-label={`Track ${track.name ?? track.id}`}
+              >
+                <div
+                  className={cn(
+                    "sticky left-0 z-[16] flex shrink-0 items-center gap-1 border-r border-b bg-card pr-2 pl-1 text-muted-foreground text-xs",
+                    open && "border-b-border/40",
+                  )}
+                  style={{ width: NAMES }}
+                  title={
+                    index === 0 ? "The top track is drawn in front." : undefined
+                  }
+                >
+                  {rows.length > 0 ? (
+                    <button
+                      type="button"
+                      className="rounded p-px hover:bg-accent hover:text-foreground"
+                      title={open ? "Hide the keyframes" : "Show the keyframes"}
+                      aria-label={`${open ? "Hide" : "Show"} the keyframes of ${track.name ?? track.id}`}
+                      aria-expanded={open}
+                      onClick={() => editorState.showKeyframes([track.id])}
+                    >
+                      {open ? (
+                        <ChevronDown className="size-3.5" />
+                      ) : (
+                        <ChevronRight className="size-3.5" />
+                      )}
+                    </button>
+                  ) : (
+                    <span className="w-4 shrink-0" />
+                  )}
+                  <span
                     className={cn(
-                      "absolute top-0 bottom-0 cursor-grab overflow-hidden whitespace-nowrap rounded border px-1.5 text-[11px] leading-8",
-                      look.className,
-                      drag?.clip.id === clip.id && "cursor-grabbing opacity-90",
+                      "flex-1 truncate",
+                      track.hidden && "opacity-50",
                     )}
-                    style={{
-                      ...look.style,
-                      left: px(live.start),
-                      width: Math.max(4, px(live.end - live.start)),
-                    }}
-                    title={`${clip.id} (${clip.module}${kind === "effect" ? ": an adjustment, filters every track below" : kind === undefined ? ": no such module" : ""}${clip.transition ? `, arrives with a ${clip.transition.duration}s ${clip.transition.module}` : ""}) ${secs(live.start)} → ${secs(live.end)}${anchored ? `, starts at ${timeText(clip.start)} (⚓ moves with it)` : ""}. Drag to move, drag the right edge to change its length.`}
-                    onPointerDown={(e) => startDrag(e, clip, "move")}
-                    onPointerMove={moveDrag}
-                    onPointerUp={endDrag}
-                    onKeyDown={(e) =>
-                      e.key === "Enter" && editorState.select(clip.id)
+                    title={track.name ?? track.id}
+                  >
+                    {track.name ?? track.id}
+                  </span>
+                  <button
+                    type="button"
+                    className={cn(
+                      "shrink-0 rounded p-0.5 hover:bg-accent hover:text-foreground",
+                      track.hidden && "text-warning",
+                    )}
+                    title={
+                      track.hidden
+                        ? "Hidden: not drawn in the viewport or in renders. Click to show."
+                        : "Hide this track"
+                    }
+                    aria-label={`${track.hidden ? "Show" : "Hide"} track ${track.name ?? track.id}`}
+                    aria-pressed={track.hidden ?? false}
+                    onClick={() =>
+                      void run("timeline.updateTrack", {
+                        project: project.name,
+                        trackId: track.id,
+                        hidden: !track.hidden,
+                      })
                     }
                   >
-                    {clip.transition && (
-                      // The incoming clip's ramp over the outgoing one.
-                      <span
-                        className="absolute top-0 bottom-0 left-0 border-highlight/60 border-r"
-                        style={{
-                          width: px(clip.transition.duration),
-                          backgroundImage:
-                            "linear-gradient(to top right, color-mix(in oklab, var(--highlight) 45%, transparent) 50%, transparent 50%)",
-                        }}
-                      />
+                    {track.hidden ? (
+                      <EyeOff className="size-3.5" />
+                    ) : (
+                      <Eye className="size-3.5" />
                     )}
-                    {/* The name stays in view while the clip's start is scrolled off to the left. */}
-                    <span
-                      className="relative"
-                      style={{
-                        marginLeft: Math.max(
-                          0,
-                          Math.min(
-                            scrollLeft - px(live.start),
-                            px(live.end - live.start) - 60,
-                          ),
-                        ),
-                      }}
-                    >
-                      {anchored ? "⚓ " : ""}
-                      {clip.id}
-                    </span>
-                    <span
-                      className="absolute top-0 right-0 bottom-0 w-1.5 cursor-ew-resize bg-info/40"
-                      onPointerDown={(e) => startDrag(e, clip, "resize")}
-                      onPointerMove={moveDrag}
-                      onPointerUp={endDrag}
-                    />
+                  </button>
+                  {resizer}
+                </div>
+                <div
+                  className={cn(
+                    "shrink-0 border-b py-1",
+                    open && "border-b-border/40",
+                  )}
+                  style={{ width: laneWidth }}
+                >
+                  <div
+                    className={cn(
+                      "relative h-full",
+                      track.hidden && "opacity-40",
+                    )}
+                    onPointerDown={(e) => {
+                      editorState.select(undefined);
+                      editorState.seek(timeAt(e.clientX));
+                    }}
+                  >
+                    {track.clips.map((clip) => {
+                      const placed = project.clips[clip.id];
+                      if (!placed) return null;
+                      const live =
+                        drag?.clip.id === clip.id ? result(drag).span : placed;
+                      const selected = editor.selected === clip.id;
+                      const anchored = typeof clip.start !== "number";
+                      const kind = modules.lookup(clip.module)?.kind;
+                      const look = clipLook(kind, selected);
+                      return (
+                        // biome-ignore lint/a11y/useSemanticElements: a clip is dragged, and holds its own resize handle
+                        <div
+                          key={clip.id}
+                          role="button"
+                          tabIndex={0}
+                          aria-label={clip.id}
+                          aria-pressed={selected}
+                          className={cn(
+                            // overflow-clip, not hidden: hidden would make the clip a scroll container and stop its name from sticking.
+                            "absolute top-0 bottom-0 cursor-grab overflow-clip whitespace-nowrap rounded border px-1.5 text-[11px] leading-8",
+                            look.className,
+                            drag?.clip.id === clip.id &&
+                              "cursor-grabbing opacity-90",
+                          )}
+                          style={{
+                            ...look.style,
+                            left: px(live.start),
+                            width: Math.max(4, px(live.end - live.start)),
+                          }}
+                          title={`${clip.id} (${clip.module}${kind === "effect" ? ": an adjustment, filters every track below" : kind === undefined ? ": no such module" : ""}${clip.transition ? `, arrives with a ${clip.transition.duration}s ${clip.transition.module}` : ""}) ${secs(live.start)} → ${secs(live.end)}${anchored ? `, starts at ${timeText(clip.start)} (⚓ moves with it)` : ""}. Drag to move, drag the right edge to change its length.`}
+                          onPointerDown={(e) => startDrag(e, clip, "move")}
+                          onPointerMove={moveDrag}
+                          onPointerUp={endDrag}
+                          onKeyDown={(e) =>
+                            e.key === "Enter" && editorState.select(clip.id)
+                          }
+                        >
+                          {clip.transition && (
+                            // The incoming clip's ramp over the outgoing one.
+                            <span
+                              className="absolute top-0 bottom-0 left-0 border-highlight/60 border-r"
+                              style={{
+                                width: px(clip.transition.duration),
+                                backgroundImage:
+                                  "linear-gradient(to top right, color-mix(in oklab, var(--highlight) 45%, transparent) 50%, transparent 50%)",
+                              }}
+                            />
+                          )}
+                          {/*
+                          The name sticks just right of the names column while the clip's start
+                          is scrolled off. The browser does it as it scrolls, so it never lags.
+                        */}
+                          <span
+                            className="sticky inline-block"
+                            style={{ left: NAMES + 6 }}
+                          >
+                            {anchored ? "⚓ " : ""}
+                            {clip.id}
+                          </span>
+                          {!open &&
+                            clipKeyTimes(clip, placed, resolve).map((t) => (
+                              <Diamond
+                                key={t}
+                                size={5}
+                                className="pointer-events-none top-auto bottom-0.5 bg-foreground/60"
+                                style={{
+                                  left: px(t - placed.start),
+                                  marginTop: 0,
+                                }}
+                              />
+                            ))}
+                          <span
+                            title={`Drag to change the length of ${clip.id}`}
+                            className="absolute top-0 right-0 bottom-0 w-1.5 cursor-ew-resize bg-info/40"
+                            onPointerDown={(e) => startDrag(e, clip, "resize")}
+                            onPointerMove={moveDrag}
+                            onPointerUp={endDrag}
+                          />
+                        </div>
+                      );
+                    })}
                   </div>
-                );
-              })}
+                </div>
+              </div>
+              {open &&
+                rows.map((row, i) => (
+                  <KeyframeRow
+                    key={row.param}
+                    row={row}
+                    track={track}
+                    spans={project.clips}
+                    resolve={resolve}
+                    px={px}
+                    zoom={zoom}
+                    fps={fps}
+                    time={editor.time}
+                    selectedKey={editor.selectedKey}
+                    nameWidth={NAMES}
+                    resizer={resizer}
+                    laneWidth={laneWidth}
+                    last={i === rows.length - 1}
+                    candidates={keyCandidates}
+                    valueAt={valueAt}
+                    setParam={setParam}
+                    focusTimeline={() => scrollerRef.current?.focus()}
+                  />
+                ))}
             </div>
-          </div>
-        ))}
+          );
+        })}
+
+        {/* The names column runs on below the last track, so the playhead never shows under it. */}
+        <div className="flex flex-1">
+          <div
+            className="sticky left-0 z-[16] shrink-0 border-r bg-card"
+            style={{ width: NAMES }}
+          />
+        </div>
 
         {/* Marker lines and the playhead over the tracks; the pinned head covers them as they scroll. */}
         <div

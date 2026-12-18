@@ -1,10 +1,12 @@
 import { proposeActions, runAsAgent } from "./workbench/agentCommands";
 import "./styles.css";
-import { commandLabel, PathPickerContext, showToast } from "@riocomposer/ui";
+import { PathPickerContext, showToast } from "@riocomposer/ui";
 import { createRoot } from "react-dom/client";
 import { BUILTIN_EXTENSIONS } from "../builtin-extensions/manifest";
 import { builtinUiExtensions } from "../builtin-extensions/ui";
+import { areaBounds, commandSummaries, installAutomation } from "./automation";
 import { createHostConnection, serveRendererRequests } from "./host/connection";
+import { ActivityTracker } from "./workbench/ActivityTracker";
 import { App } from "./workbench/components/App";
 import { ExtensionLoader } from "./workbench/ExtensionLoader";
 import { Workbench } from "./workbench/Workbench";
@@ -12,8 +14,11 @@ import { WorkbenchContext } from "./workbench/WorkbenchContext";
 import { registerWorkbenchCommands } from "./workbench/workbenchCommands";
 
 const start = async () => {
-  const connection = createHostConnection(window.riocomposerHost);
-  const workbench = await Workbench.create(connection);
+  const activity = new ActivityTracker();
+  const connection = createHostConnection(window.riocomposerHost, activity);
+  const workbench = await Workbench.create(connection, activity);
+  if (workbench.appInfo.test)
+    document.documentElement.classList.add("rio-test");
   const loader = new ExtensionLoader(workbench);
 
   registerWorkbenchCommands(workbench);
@@ -36,25 +41,12 @@ const start = async () => {
   );
 
   serveRendererRequests(connection, {
-    "commands.list": () =>
-      workbench.commands.getAll().map((c) => ({
-        id: c.id,
-        title: commandLabel(c),
-        category: c.category,
-        description: c.description,
-        args: c.args,
-        owner: workbench.commandOwners.get(c.id),
-        approval: c.approval === "agent" || undefined,
-      })),
+    "commands.list": () => commandSummaries(workbench),
     "commands.execute": (id, args) => runAsAgent(workbench, id, args),
     "approvals.propose": (title, actions) =>
       proposeActions(workbench, title, actions),
-    "block.bounds": (blockId) => {
-      const element = document.querySelector(`[data-block-id="${blockId}"]`);
-      if (!element) return undefined;
-      const rect = element.getBoundingClientRect();
-      return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
-    },
+    "screen.bounds": (area) => areaBounds(area),
+    "screen.whenIdle": (options) => workbench.activity.whenIdle(options),
     "dialogs.confirm": (title, message) =>
       workbench.dialogs.confirm(title, message),
     "dialogs.input": (title, options) =>
@@ -66,6 +58,8 @@ const start = async () => {
     notify: (message, level) =>
       void showToast(message, level === "error" ? "error" : "default"),
   });
+
+  installAutomation(workbench);
 
   const root = document.getElementById("root");
   if (!root) throw new Error("Missing #root");

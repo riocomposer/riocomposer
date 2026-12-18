@@ -13,6 +13,7 @@ import {
   loadProject,
   loadWorkspace,
   saveTimeline,
+  writeSchemas,
 } from "@riocomposer/engine";
 import {
   type Disposable,
@@ -36,6 +37,7 @@ import {
 } from "./protocol";
 import {
   defaultVideoPath,
+  moduleCodesOf,
   renderProjectOf,
   scriptMarkersOf,
 } from "./renderJob";
@@ -115,6 +117,8 @@ export class RioHost {
     this.ws = await loadWorkspace(root, {
       runModules: await this.trusted(root),
     });
+    // The JSON schemas editors check the files against follow this Rio's formats.
+    await writeSchemas(root).catch(() => undefined);
     const inside = start.slice(root.length + 1).split(sep);
     this.selected =
       inside[0] === "projects" &&
@@ -415,9 +419,7 @@ export class RioHost {
       }),
     moduleCode: (name) =>
       this.serial(async () =>
-        [...(await this.projectState(name)).project.modules.values()]
-          .filter((m) => m.code !== undefined)
-          .map((m) => ({ id: m.id, code: m.code as string })),
+        moduleCodesOf((await this.projectState(name)).project),
       ),
     apply: (name, op: TimelineOp, label) =>
       this.serial(async () => {

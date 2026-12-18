@@ -1,10 +1,10 @@
 import type { UiContext } from "@riocomposer/sdk";
 import { BUILTIN_MODULES, type ModuleDefinition } from "@riocomposer/timeline";
 import { useEffect, useState } from "react";
-import { importModule, pictureLoader } from "./moduleLoading";
+import { loadModule, moduleVersion, pictureLoader } from "./moduleLoading";
 import type { ModuleCode } from "./protocol";
 
-const loaded = new Map<string, { code: string; def: ModuleDefinition }>();
+const loaded = new Map<string, { version: string; def: ModuleDefinition }>();
 
 export type ProjectModules = {
   lookup: (id: string) => ModuleDefinition | undefined;
@@ -27,20 +27,22 @@ export const useProjectModules = (
   useEffect(() => {
     if (!project) return;
     let cancelled = false;
-    void (async () => {
+    const loading = async () => {
       const codes = await ctx.host
         .call<ModuleCode[]>("moduleCode", project)
         .catch(() => [] as ModuleCode[]);
       const own = new Map<string, ModuleDefinition>();
-      for (const { id, code } of codes) {
+      for (const module of codes) {
+        const { id } = module;
+        const version = moduleVersion(module);
         const cached = loaded.get(`${project}/${id}`);
-        if (cached?.code === code) {
+        if (cached?.version === version) {
           own.set(id, cached.def);
           continue;
         }
         try {
-          const def = await importModule(code);
-          loaded.set(`${project}/${id}`, { code, def });
+          const def = await loadModule(module);
+          loaded.set(`${project}/${id}`, { version, def });
           own.set(id, def);
         } catch (error) {
           console.error(`Module "${id}" did not load in the viewport`, error);
@@ -50,7 +52,7 @@ export const useProjectModules = (
       const version = codes
         .map(
           (c) =>
-            `${c.id}:${c.code.length}:${loaded.get(`${project}/${c.id}`)?.code === c.code}`,
+            `${c.id}:${moduleVersion(c)}:${loaded.get(`${project}/${c.id}`)?.version === moduleVersion(c)}`,
         )
         .join("|");
       setModules((current) =>
@@ -64,7 +66,8 @@ export const useProjectModules = (
               version,
             },
       );
-    })();
+    };
+    void ctx.activity.track("loading modules", loading());
     return () => {
       cancelled = true;
     };

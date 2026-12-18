@@ -184,6 +184,10 @@ export const createUiContext = (
         );
       },
     },
+    activity: {
+      track: (label, work) => workbench.activity.track(label, work),
+      begin: (label) => store.add(workbench.activity.begin(label)),
+    },
     notify: (message, level = "info") =>
       void showToast(message, level === "error" ? "error" : "default"),
     openExternal: (url) => connection.invoke("app.openExternal", url),

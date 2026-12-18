@@ -1,3 +1,4 @@
+import { frameAt } from "@riocomposer/timeline";
 import { useSyncExternalStore } from "react";
 
 export type EditorSnapshot = {
@@ -10,9 +11,30 @@ export type EditorSnapshot = {
   fps: number;
   /** The timeline's zoom in pixels per second; undefined fits the whole project. */
   zoom?: number;
+  /** Tracks whose keyframe rows are open on the timeline. */
+  openTracks: string[];
+  /** The keyframe selected on the timeline: its clip, param and place in the param's keyframes. */
+  selectedKey?: KeyRef;
+  /** Width of the timeline's column of track names, in pixels; remembered on this computer. */
+  namesWidth: number;
 };
 
-const snap = (t: number, fps: number) => Math.round(t * fps) / fps;
+export type KeyRef = { clipId: string; param: string; index: number };
+
+const NAMES_KEY = "rio.timeline.namesWidth";
+const clampNames = (width: number) =>
+  Math.round(Math.min(480, Math.max(96, width)));
+const storedNamesWidth = (): number => {
+  try {
+    const stored = Number(globalThis.localStorage?.getItem(NAMES_KEY));
+    return stored ? clampNames(stored) : 160;
+  } catch {
+    return 160;
+  }
+};
+
+/** The start of the frame `t` falls in: rounding up would show, near the end, a frame past the last one. */
+const snap = (t: number, fps: number) => frameAt(t, fps) / fps;
 
 /**
  * What the Rio widgets share: the playhead, whether it is playing, and the
@@ -24,6 +46,8 @@ class EditorState {
     playing: false,
     duration: 0,
     fps: 30,
+    openTracks: [],
+    namesWidth: storedNamesWidth(),
   };
   private readonly listeners = new Set<() => void>();
   private clock?: { startedAt: number; from: number; raf: number };
@@ -54,6 +78,8 @@ class EditorState {
         time: 0,
         selected: undefined,
         zoom: undefined,
+        openTracks: [],
+        selectedKey: undefined,
       });
     } else this.set({ duration, fps, time: Math.min(s.time, duration) });
   }
@@ -114,7 +140,35 @@ class EditorState {
   }
 
   select(clipId: string | undefined): void {
-    this.set({ selected: clipId });
+    this.set({ selected: clipId, selectedKey: undefined });
+  }
+
+  /** Selects a keyframe, and its clip so the inspector shows it. */
+  selectKey(key: KeyRef | undefined): void {
+    this.set({
+      selectedKey: key,
+      selected: key ? key.clipId : this.snapshot.selected,
+    });
+  }
+
+  setNamesWidth(width: number): void {
+    const namesWidth = clampNames(width);
+    if (namesWidth === this.snapshot.namesWidth) return;
+    try {
+      localStorage.setItem(NAMES_KEY, String(namesWidth));
+    } catch {}
+    this.set({ namesWidth });
+  }
+
+  /** Opens or closes the keyframe rows of `tracks`; `open` omitted toggles each. */
+  showKeyframes(tracks: string[], open?: boolean): void {
+    const next = new Set(this.snapshot.openTracks);
+    for (const track of tracks) {
+      const shown = open ?? !next.has(track);
+      if (shown) next.add(track);
+      else next.delete(track);
+    }
+    this.set({ openTracks: [...next] });
   }
 }
 

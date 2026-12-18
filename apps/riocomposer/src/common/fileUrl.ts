@@ -21,3 +21,9 @@ export const fromFileUrl = (url: string): string | undefined => {
   const path = decodeURIComponent(parsed.pathname);
   return /^\/[a-zA-Z]:\//.test(path) ? path.slice(1) : path;
 };
+
+/** The page HTML clips are drawn in (ADR 0028); served by the file protocol, so clip pages are same-origin with it. */
+export const HTML_HOST_URL = `${FILE_PROTOCOL}://${HOST}/__rio/html-host.html`;
+
+/** Marks a URL as an HTML clip page, which the file protocol serves with Rio's bootstrap. */
+export const HTML_CLIP_QUERY = "rio-clip";

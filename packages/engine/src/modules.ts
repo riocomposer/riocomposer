@@ -1,10 +1,12 @@
-import { readdir, stat } from "node:fs/promises";
-import { join, relative, sep } from "node:path";
+import { readdir, readFile, stat } from "node:fs/promises";
+import { dirname, join, relative, sep } from "node:path";
 import {
   BUILTIN_MODULES,
   type Diagnostic,
+  htmlModuleWarnings,
   MODULE_KINDS,
   type ModuleDefinition,
+  parseHtmlModule,
   TRANSFORM_PARAMS,
   z,
 } from "@riocomposer/timeline";
@@ -25,6 +27,8 @@ export type ModuleInfo = {
   definition: ModuleDefinition;
   /** The bundled module (ES module source), for loading it in the renderer. Built-ins have none. */
   code?: string;
+  /** An HTML module's page (ADR 0028). */
+  html?: { path: string; source: string };
 };
 
 export type ModuleSet = {
@@ -33,6 +37,7 @@ export type ModuleSet = {
 };
 
 const MODULE_FILE = /\.(ts|tsx|js|mjs)$/;
+const HTML_FILE = /\.html?$/;
 
 const toInfo = (
   id: string,
@@ -40,6 +45,7 @@ const toInfo = (
   source: ModuleSource,
   file?: string,
   code?: string,
+  html?: ModuleInfo["html"],
 ): ModuleInfo => ({
   id,
   kind: def.kind,
@@ -50,6 +56,7 @@ const toInfo = (
   params: def.params,
   definition: def,
   code,
+  html,
   paramsJsonSchema: z.toJSONSchema(def.params, {
     io: "input",
     unrepresentable: "any",
@@ -80,20 +87,46 @@ const rioImport: Plugin = {
   },
 };
 
+/**
+ * The module files under `dir`: code files and `.html` pages. A folder with an
+ * `index.html` is one HTML module, and its other files are its own.
+ */
 const findModuleFiles = async (dir: string): Promise<string[]> => {
   const exists = await stat(dir).catch(() => undefined);
   if (!exists?.isDirectory()) return [];
   const entries = await readdir(dir, { recursive: true, withFileTypes: true });
-  return entries
-    .filter(
-      (e) =>
-        e.isFile() &&
-        MODULE_FILE.test(e.name) &&
-        !e.name.endsWith(".d.ts") &&
-        !/\.test\./.test(e.name),
-    )
-    .map((e) => join(e.parentPath, e.name))
+  const files = entries
+    .filter((e) => e.isFile())
+    .map((e) => join(e.parentPath, e.name));
+  const pageDirs = files
+    .filter((f) => /^index\.html?$/i.test(f.split(sep).pop() ?? ""))
+    .map(dirname)
+    .filter((d) => d !== dir);
+  const insidePage = (file: string) =>
+    pageDirs.some((d) => file.startsWith(d + sep));
+  return files
+    .filter((file) => {
+      const name = file.split(sep).pop() ?? "";
+      if (insidePage(file))
+        return /^index\.html?$/i.test(name) && pageDirs.includes(dirname(file));
+      if (HTML_FILE.test(name)) return true;
+      return (
+        MODULE_FILE.test(name) &&
+        !name.endsWith(".d.ts") &&
+        !/\.test\./.test(name)
+      );
+    })
     .sort();
+};
+
+/** A module's id: its path in `modules/` without the extension, or an HTML module folder's path. */
+const moduleId = (dir: string, file: string): string => {
+  const rel = relative(dir, file).split(sep);
+  const name = rel[rel.length - 1] ?? "";
+  if (rel.length > 1 && /^index\.html?$/i.test(name)) rel.pop();
+  else
+    rel[rel.length - 1] = name.replace(MODULE_FILE, "").replace(HTML_FILE, "");
+  return rel.join("/");
 };
 
 const isDefinition = (value: unknown): value is ModuleDefinition =>
@@ -129,20 +162,60 @@ export const loadModuleFile = async (
   return { definition: loaded.default, code };
 };
 
-/** Loads every module file under `dir`. A broken one is reported; the others still load. */
+/**
+ * Loads every module file under `dir`. A broken one is reported; the others
+ * still load. Code modules run only with `runCode` (a trusted workspace);
+ * HTML modules always load, and their scripts run only with `runCode`.
+ */
 export const loadModuleDir = async (
   dir: string,
   source: ModuleSource,
   root: string,
+  options: { runCode: boolean } = { runCode: true },
 ): Promise<ModuleSet> => {
   const modules = new Map<string, ModuleInfo>();
   const diagnostics: Diagnostic[] = [];
   for (const file of await findModuleFiles(dir)) {
-    const id = relative(dir, file)
-      .replace(MODULE_FILE, "")
-      .split(sep)
-      .join("/");
+    const id = moduleId(dir, file);
     const rel = relative(root, file);
+    if (modules.has(id)) {
+      diagnostics.push({
+        severity: "warning",
+        file: rel,
+        message: `Two modules are named "${id}"; this one is used. Rename one of them.`,
+      });
+    }
+    if (HTML_FILE.test(file)) {
+      const page = await readFile(file, "utf8");
+      const parsed = parseHtmlModule(id, page, file, options.runCode);
+      modules.set(
+        id,
+        toInfo(id, parsed.definition, source, rel, undefined, {
+          path: file,
+          source: page,
+        }),
+      );
+      for (const message of parsed.problems)
+        diagnostics.push({
+          severity: "error",
+          file: rel,
+          message: `Module "${id}": ${message}`,
+        });
+      for (const message of htmlModuleWarnings(page))
+        diagnostics.push({
+          severity: "warning",
+          file: rel,
+          message: `Module "${id}": ${message}`,
+        });
+      if (parsed.hasScripts && !options.runCode)
+        diagnostics.push({
+          severity: "info",
+          file: rel,
+          message: `Module "${id}" has scripts, which run only once the workspace is trusted; until then it is drawn without them.`,
+        });
+      continue;
+    }
+    if (!options.runCode) continue;
     try {
       const { definition, code } = await loadModuleFile(file);
       modules.set(id, toInfo(id, definition, source, rel, code));

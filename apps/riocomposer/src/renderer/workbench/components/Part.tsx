@@ -112,6 +112,7 @@ const TabButton = ({
           : label.title
       }
       role="tab"
+      aria-label={label.title}
       aria-selected={active}
       tabIndex={0}
       onKeyDown={(e) => {
