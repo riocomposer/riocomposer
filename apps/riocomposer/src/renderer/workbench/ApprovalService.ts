@@ -23,10 +23,11 @@ export class ApprovalService {
     title: string,
     items: ApprovalItem[],
     selectable: boolean,
+    from: string,
   ): Promise<number[]> {
     return new Promise((resolve) => {
       this.pending.push({
-        request: { id: String(this.nextId++), title, items, selectable },
+        request: { id: String(this.nextId++), title, items, selectable, from },
         settle: resolve,
       });
       this.publish();
@@ -47,9 +48,9 @@ export class ApprovalService {
     );
   }
 
-  cancelAll(): void {
-    const all = this.pending;
-    this.pending = [];
+  cancelAll(from: string): void {
+    const all = this.pending.filter((p) => p.request.from === from);
+    this.pending = this.pending.filter((p) => p.request.from !== from);
     this.publish();
     for (const p of all) p.settle([]);
   }

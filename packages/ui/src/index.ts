@@ -1,13 +1,17 @@
 export {
   type CommandDefinition,
-  CommandNotFoundError,
+  type CommandEntry,
   CommandRegistry,
-  commandLabel,
+  type HostRun,
 } from "./commands/CommandRegistry";
 export {
   ActivityIndicator,
   type ActivityIndicatorProps,
 } from "./components/activity-indicator/ActivityIndicator";
+export {
+  ApprovalCard,
+  type ApprovalCardProps,
+} from "./components/approval-card/ApprovalCard";
 export {
   Button,
   type ButtonProps,

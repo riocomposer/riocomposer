@@ -30,7 +30,7 @@ The rio-dev MCP server (`.mcp.json`, ADR 0029) drives the running app like a per
 
 ## Things to know
 
-- The agent counts as busy while it works, but not while an approval card waits for you. Click OK or Cancel.
+- The agent counts as busy while it works, but not while an approval card waits for you. Click OK or Cancel. `rio_run` with `asAgent` goes through main's router as an agent (ADR 0030); its card appears in the "Agent requests" panel at the bottom right, not in the chat (`in: { role: "region", name: "Agent requests" }`).
 - In an untrusted workspace, HTML clips are sandboxed, and Chromium logs "Blocked script execution". That is expected (ADR 0028).
 - `rio_attach { port }` connects to an app the user started with `RIOCOMPOSER_CDP_PORT=<port>`. That app uses their real files.
 - Screenshots and anything else worth keeping go to the scratchpad, not the repo.

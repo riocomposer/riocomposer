@@ -27,6 +27,7 @@ import {
   type TimelineOp,
   timelineDuration,
 } from "@riocomposer/timeline";
+import { rioHostCommands } from "./hostCommands";
 import {
   type ExportStatus,
   type ModuleView,
@@ -550,61 +551,8 @@ export default defineHostExtension({
         ctx.rpc.handle(method, handler as (...args: unknown[]) => unknown),
       );
     }
-    disposables.push(
-      ctx.agent.registerTool<{
-        project?: string;
-        at: number[];
-        width?: number;
-      }>({
-        name: "rio_look",
-        label: "Look at frames",
-        description:
-          "Shows you frames of a Rio project as pictures, drawn exactly as the export draws them. Use it after an edit to check what you made: positions, colours, overflowing text, what is on screen at a marker. Times are in seconds, up to 6 at once. The project defaults to the selected one.",
-        parameters: {
-          type: "object",
-          properties: {
-            project: { type: "string", description: "Project name." },
-            at: {
-              type: "array",
-              items: { type: "number", minimum: 0 },
-              minItems: 1,
-              maxItems: 6,
-              description: "Times in seconds.",
-            },
-            width: {
-              type: "number",
-              minimum: 160,
-              maximum: 1920,
-              description: "Width of each picture in pixels. Default 960.",
-            },
-          },
-          required: ["at"],
-        },
-        execute: async ({ project, at, width }) => {
-          const times = at.slice(0, 6);
-          const result = await host.methods.snapshot(project, times, {
-            maxWidth: width ?? 960,
-          });
-          const lines = [
-            `${project ?? "The selected project"} at ${times.map((t) => `${t}s`).join(", ")}, in that order.`,
-            ...result.warnings.map((w) => `Warning: ${w}`),
-          ];
-          return {
-            text: lines.join("\n"),
-            images: result.frames.flatMap((f) =>
-              f.png
-                ? [
-                    {
-                      data: Buffer.from(f.png).toString("base64"),
-                      mimeType: "image/png",
-                    },
-                  ]
-                : [],
-            ),
-          };
-        },
-      }),
-    );
+    for (const command of rioHostCommands(ctx, host))
+      disposables.push(ctx.commands.register(command));
     await host.start();
     return disposables;
   },

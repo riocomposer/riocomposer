@@ -50,6 +50,7 @@ export {
   defineUiExtension,
   defineWidget,
   type HostChannel,
+  IN_APP_AGENT,
   type LayoutApi,
   type OverlayDefinition,
   type OverlayProps,

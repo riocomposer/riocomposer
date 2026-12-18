@@ -72,7 +72,7 @@ export class HostServer {
     const interactive =
       method.startsWith("dialogs.") ||
       method.startsWith("approvals.") ||
-      method === "commands.execute";
+      method === "commands.runLocal";
     return new Promise((resolve, reject) => {
       const timer = setTimeout(
         () => {

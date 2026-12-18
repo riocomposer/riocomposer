@@ -1,43 +1,48 @@
+import {
+  type Caller,
+  CODE,
+  type CommandContext,
+  type CommandMeta,
+  CommandNotFoundError,
+  type CommandSpec,
+  type CommandSummary,
+  describeCall,
+  PERSON,
+  parseArgs,
+  summarize,
+} from "@riocomposer/core";
 import { type Disposable, toDisposable } from "../lifecycle/disposable";
 import { Emitter } from "../lifecycle/emitter";
 import type { IconComponent } from "../menu/types";
 
-export type CommandDefinition<TArgs = any, TResult = unknown> = {
-  /** Namespaced id, e.g. `layout.splitRight` or `jira.refresh`. */
-  id: string;
-  title: string;
-  /** Shown before the title in the palette, e.g. "Layout: Split Right". */
-  category?: string;
-  description?: string;
-  /**
-   * JSON Schema of the argument object. It is how a caller that cannot see the
-   * UI (the agent) learns how to call the command, so give every command that
-   * takes arguments one.
-   */
-  args?: Record<string, unknown>;
+/** A command that runs in the workbench (ADR 0030): a shared command definition, plus an icon for the palette. */
+export type CommandDefinition<TArgs = any, TResult = unknown> = CommandSpec<
+  TArgs,
+  TResult
+> & { icon?: IconComponent };
+
+/** A command as the palette and keybindings see it: one of the workbench's own, or a host command mirrored from the router. */
+export type CommandEntry = CommandMeta & {
   icon?: IconComponent;
-  /** Hidden commands are executable but not listed in the palette. */
-  hidden?: boolean;
-  /**
-   * "agent": when the agent runs this command it first asks the user to approve,
-   * and nothing happens without a yes. A person who clicks a button or uses the
-   * palette is not asked, because the click is the approval. Mark every command
-   * that changes the user's data or starts work in the world.
-   */
-  approval?: "agent";
-  /** What running it with these arguments will do, in a sentence the user can approve. */
-  describe?: (args: TArgs) => string;
-  execute: (args: TArgs) => TResult | Promise<TResult>;
+  runs: "ui" | "host";
 };
 
-export class CommandNotFoundError extends Error {
-  constructor(readonly commandId: string) {
-    super(`Command not found: ${commandId}`);
-  }
-}
+/** Runs a host command through the router in the main process. */
+export type HostRun = (
+  id: string,
+  args: unknown,
+  caller: Caller,
+) => Promise<unknown>;
 
+/**
+ * The workbench's commands: its own, which run here with their arguments
+ * checked, and the host's, mirrored so the palette and keybindings can reach
+ * them. Agents never come through here; the router does that (ADR 0030).
+ */
 export class CommandRegistry {
-  private commands = new Map<string, CommandDefinition[]>();
+  private readonly local = new Map<string, CommandDefinition[]>();
+  private host = new Map<string, CommandSummary>();
+  private runHost: HostRun | undefined;
   private readonly changed = new Emitter<void>();
   readonly onDidChange = this.changed.event;
 
@@ -48,44 +53,91 @@ export class CommandRegistry {
   register<TArgs, TResult>(
     command: CommandDefinition<TArgs, TResult>,
   ): Disposable {
-    const stack = this.commands.get(command.id) ?? [];
+    const stack = this.local.get(command.id) ?? [];
     stack.push(command as CommandDefinition);
-    this.commands.set(command.id, stack);
+    this.local.set(command.id, stack);
     this.changed.fire();
 
     return toDisposable(() => {
-      const current = this.commands.get(command.id);
+      const current = this.local.get(command.id);
       if (!current) return;
       const index = current.lastIndexOf(command as CommandDefinition);
       if (index >= 0) current.splice(index, 1);
-      if (current.length === 0) this.commands.delete(command.id);
+      if (current.length === 0) this.local.delete(command.id);
       this.changed.fire();
     });
   }
 
-  get(id: string): CommandDefinition | undefined {
-    return this.commands.get(id)?.at(-1);
+  /** The host's commands, as the router lists them, and how to run them. */
+  mirrorHost(commands: CommandSummary[], run: HostRun): void {
+    this.host = new Map(commands.map((c) => [c.id, c]));
+    this.runHost = run;
+    this.changed.fire();
+  }
+
+  get(id: string): CommandEntry | undefined {
+    const host = this.host.get(id);
+    if (host) return { ...host, runs: "host" };
+    const local = this.local.get(id)?.at(-1);
+    return local && { ...local, runs: "ui" };
   }
 
   has(id: string): boolean {
-    return this.commands.has(id);
+    return this.host.has(id) || this.local.has(id);
   }
 
-  getAll(): CommandDefinition[] {
-    return [...this.commands.values()]
-      .map((stack) => stack.at(-1))
-      .filter((command): command is CommandDefinition => Boolean(command));
+  getAll(): CommandEntry[] {
+    const all = new Map<string, CommandEntry>();
+    for (const stack of this.local.values()) {
+      const top = stack.at(-1);
+      if (top) all.set(top.id, { ...top, runs: "ui" });
+    }
+    for (const host of this.host.values())
+      all.set(host.id, { ...host, runs: "host" });
+    return [...all.values()];
   }
 
+  /** The workbench's own commands, as the router lists them. */
+  localSummaries(): CommandSummary[] {
+    return [...this.local.values()].flatMap((stack) => {
+      const top = stack.at(-1);
+      return top && !this.host.has(top.id) ? [summarize(top, "ui")] : [];
+    });
+  }
+
+  /** Every command, the host's included, as callers see them. */
+  summaries(): CommandSummary[] {
+    return [...this.localSummaries(), ...this.host.values()];
+  }
+
+  /** What one of the workbench's commands will do with these arguments, for an approval card. */
+  describe(id: string, args: unknown): string {
+    const command = this.local.get(id)?.at(-1);
+    if (!command) throw new CommandNotFoundError(id);
+    return describeCall(command, args);
+  }
+
+  /** Runs a command for `caller` (a person by default), here or in the host. */
   async execute<TResult = unknown>(
     id: string,
     args?: unknown,
+    caller: Caller = PERSON,
   ): Promise<TResult> {
-    const command = this.get(id);
+    if (this.host.has(id)) {
+      if (!this.runHost) throw new CommandNotFoundError(id);
+      return (await this.runHost(id, args, caller)) as TResult;
+    }
+    const command = this.local.get(id)?.at(-1);
     if (!command) throw new CommandNotFoundError(id);
-    return (await command.execute(args)) as TResult;
+    const context: CommandContext = {
+      caller,
+      commands: {
+        execute: (next, nextArgs) => this.execute(next, nextArgs, CODE),
+      },
+    };
+    return (await command.execute(
+      parseArgs(command, args),
+      context,
+    )) as TResult;
   }
 }
-
-export const commandLabel = (command: CommandDefinition): string =>
-  command.category ? `${command.category}: ${command.title}` : command.title;

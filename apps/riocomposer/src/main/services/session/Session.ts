@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
+import { join } from "node:path";
+import { CommandRouter } from "@riocomposer/core";
 import type { Layout, RiocomposerPaths } from "@riocomposer/sdk";
 import {
   type BrowserWindow,
@@ -21,9 +23,13 @@ import { AgentPool } from "../agent/AgentPool";
 import { PiHarness } from "../agent/harness/pi/PiHarness";
 import { ModelAccess } from "../agent/ModelAccess";
 import { createRiocomposerTools } from "../agent/riocomposerTools";
+import { createGateway } from "../commands/gateway";
+import { screenshotCommand } from "../commands/screenshot";
+import { createUiEndpoint } from "../commands/uiEndpoint";
 import { ExtensionHost } from "../extensions/ExtensionHost";
 import type { LocalFileSystem } from "../fs/LocalFileSystem";
 import { checkPath, contractHome, expandHome } from "../fs/paths";
+import { McpEndpoint } from "../mcp/McpEndpoint";
 import { prompts, renderPrompt } from "../prompts/prompts";
 import type { RenderService } from "../render/RenderService";
 import { JsonFile } from "../store/JsonFile";
@@ -53,6 +59,10 @@ export class Session {
   private readonly extensionPrompts = new Map<string, () => void>();
   readonly view: WebContentsView;
   readonly server = new HostServer();
+  /** Every command, one way in (ADR 0030). */
+  readonly commands = new CommandRouter();
+  private mcp: McpEndpoint | undefined;
+  private mcpPort = 0;
   readonly agent: AgentPool;
   readonly modelAccess: ModelAccess;
   readonly extensions: ExtensionHost;
@@ -111,7 +121,7 @@ export class Session {
 
     this.extensions = new ExtensionHost({
       paths: this.paths,
-      agent: this.agent,
+      commands: this.commands,
       fs: deps.fs,
       secrets: deps.secrets,
       storage: deps.storage,
@@ -123,15 +133,28 @@ export class Session {
       render: deps.render,
       promptSecret: (title) =>
         this.server.requestRenderer("dialogs.input", title, { secret: true }),
+      notify: (message, level) => {
+        this.server
+          .requestRenderer("notify", message, level)
+          .catch(() => console.log(message));
+      },
       onEvent: (extensionId, event, payload) =>
         this.server.emit("extensions.event", { extensionId, event, payload }),
     });
 
-    for (const tool of createRiocomposerTools({
-      server: this.server,
-      getWebContents: () =>
+    this.commands.setUi(createUiEndpoint(this.server));
+    this.commands.register(
+      screenshotCommand(this.server, () =>
         this.view.webContents.isDestroyed() ? undefined : this.view.webContents,
-    })) {
+      ),
+      "riocomposer",
+    );
+    this.commands.onDidChange(() =>
+      this.server.emit("commands.hostChanged", this.commands.hostCommands()),
+    );
+    for (const tool of createRiocomposerTools(
+      createGateway(this.commands, { kind: "agent", agent: "pi" }),
+    )) {
       this.agent.registerTool("riocomposer", tool);
     }
 
@@ -167,9 +190,38 @@ export class Session {
     for (const dispose of this.disposers.splice(0)) dispose();
     for (const watch of this.fsWatches.values()) watch.dispose();
     this.fsWatches.clear();
+    void this.mcp?.stop();
+    this.mcp = undefined;
     this.extensions.dispose();
     this.agent.dispose();
     if (!this.view.webContents.isDestroyed()) this.view.webContents.close();
+  }
+
+  /** Serves Rio's commands over MCP while `mcp.enabled` is on (ADR 0030); a new port restarts it. */
+  private async syncMcp(settings: Settings["mcp"]): Promise<void> {
+    const port = settings?.port ?? 0;
+    const wanted = settings?.enabled === true;
+    if (this.mcp && (!wanted || this.mcpPort !== port)) {
+      const running = this.mcp;
+      this.mcp = undefined;
+      await running.stop();
+    }
+    if (!wanted || this.mcp) return;
+    const endpoint = new McpEndpoint({
+      router: this.commands,
+      file: join(paths.home, "mcp.json"),
+      port,
+      version: this.deps.appVersion(),
+    });
+    this.mcp = endpoint;
+    this.mcpPort = port;
+    try {
+      const { url } = await endpoint.start();
+      console.log(`Rio's MCP endpoint is listening on ${url}`);
+    } catch (error) {
+      if (this.mcp === endpoint) this.mcp = undefined;
+      console.error("Could not start the MCP endpoint", error);
+    }
   }
 
   /** What settings.json says each view's agent should be told becomes a prompt in the catalog, so it is listed like any other. */
@@ -203,6 +255,7 @@ export class Session {
       () => promptChanges.dispose(),
       this.deps.settings.onChange((value) => {
         this.syncViewPrompts(value.views);
+        void this.syncMcp(value.mcp);
         this.server.emit("settings.changed", value);
       }),
       this.layoutFile.onExternalChange((layout) =>
@@ -217,6 +270,7 @@ export class Session {
       void this.view.webContents.loadFile(rendererUrl.file);
     }
 
+    void this.syncMcp(this.deps.settings.get().mcp);
     void this.agent.open(MAIN_CHAT);
     void this.extensions
       .start()
@@ -397,6 +451,9 @@ export class Session {
           agent: { ...settings.get().agent, model: { provider, id } },
         });
       },
+
+      "commands.host": () => this.commands.hostCommands(),
+      "commands.run": (id, args, caller) => this.commands.run(id, args, caller),
 
       "extensions.call": (extensionId, method, args) =>
         extensions.call(extensionId, method, args),

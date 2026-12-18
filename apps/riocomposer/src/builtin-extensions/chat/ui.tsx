@@ -1,5 +1,6 @@
 import { defineUiExtension } from "@riocomposer/sdk";
 import { MessageSquare, Plus, Square } from "lucide-react";
+import { z } from "zod";
 import { ChatWidget } from "./ChatWidget";
 
 export default defineUiExtension({
@@ -31,13 +32,10 @@ export default defineUiExtension({
       category: "Agent",
       description:
         "Sends a message to the agent in the chat showing, as if the user had typed it.",
-      args: {
-        type: "object",
-        properties: { prompt: { type: "string" } },
-      },
-      execute: async (args?: { prompt?: string }) => {
+      args: z.object({ prompt: z.string().optional() }),
+      execute: async (args) => {
         const prompt =
-          args?.prompt ?? (await ctx.dialogs.input("Ask the agent"));
+          args.prompt ?? (await ctx.dialogs.input("Ask the agent"));
         if (!prompt) return;
         await ctx.commands.execute("agent.focusChat");
         await ctx.agent.chat(ctx.agentChats.activeId()).prompt(prompt);

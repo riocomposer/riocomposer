@@ -1,4 +1,9 @@
-import type { ChatImage, ChatMessage, WidgetProps } from "@riocomposer/sdk";
+import {
+  type ChatImage,
+  type ChatMessage,
+  IN_APP_AGENT,
+  type WidgetProps,
+} from "@riocomposer/sdk";
 import {
   ActivityIndicator,
   Button,
@@ -124,14 +129,14 @@ export const ChatWidget = ({
   };
 
   const stop = () => {
-    ctx.approvals.cancelAll();
+    ctx.approvals.cancelAll(IN_APP_AGENT);
     return agent.abort();
   };
 
   const send = async (message?: string) => {
     const text = (message ?? input).trim();
     if (!text) return;
-    ctx.approvals.cancelAll();
+    ctx.approvals.cancelAll(IN_APP_AGENT);
     const ids = [
       ...new Set([...text.matchAll(IMAGE_TOKEN)].map((m) => Number(m[1]))),
     ];

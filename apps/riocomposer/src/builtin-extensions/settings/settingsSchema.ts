@@ -185,6 +185,25 @@ export const buildSettingsSchema = (input: SettingsSchemaInput): Schema => {
           },
         },
       },
+      mcp: {
+        type: "object",
+        description:
+          "Lets agents outside Rio, such as Claude Code, run its commands over MCP. Connect one with `rio mcp` as its MCP server. Their changes still wait for your OK.",
+        additionalProperties: false,
+        properties: {
+          enabled: {
+            type: "boolean",
+            description:
+              "Serve MCP on 127.0.0.1. The address and a token are written to mcp.json in Riocomposer's home folder, readable only by you.",
+          },
+          port: {
+            type: "integer",
+            minimum: 0,
+            maximum: 65535,
+            description: "The port; 0 (the default) picks a free one.",
+          },
+        },
+      },
     },
   };
 };

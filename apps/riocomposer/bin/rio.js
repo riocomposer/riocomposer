@@ -2,7 +2,15 @@
 import { spawn } from "node:child_process";
 import path from "node:path";
 
-const HEADLESS = new Set(["new", "check", "timeline", "help", "--help", "-h"]);
+const HEADLESS = new Set([
+  "new",
+  "check",
+  "timeline",
+  "mcp",
+  "help",
+  "--help",
+  "-h",
+]);
 // These draw frames, so they run in Electron, without the workbench.
 const RENDER = new Set(["render", "snapshot"]);
 const args = process.argv.slice(2);

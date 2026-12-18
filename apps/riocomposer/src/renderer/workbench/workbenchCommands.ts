@@ -20,6 +20,7 @@ import {
   SquarePlus,
   X,
 } from "lucide-react";
+import { z } from "zod";
 import { findTab, isPartShown } from "./layout/layoutModel";
 import { createQuickPickModal } from "./quickPick";
 import type { Workbench } from "./Workbench";
@@ -76,12 +77,11 @@ export const registerWorkbenchCommands = (
     if (next) layout.focusTab(next.id);
   };
 
-  const partArg = {
-    type: "string",
-    enum: [...PART_IDS],
-    description:
+  const partArg = z
+    .enum(PART_IDS as [PartId, ...PartId[]])
+    .describe(
       "left (the side bar the left bar's icons switch), center, bottom (the panel) or right (the agent's side bar).",
-  };
+    );
   const titleOf = (widgetId: string) =>
     workbench.widgets.get(widgetId)?.title ?? widgetId;
 
@@ -114,14 +114,11 @@ export const registerWorkbenchCommands = (
       title: "Color Theme…",
       category: "Preferences",
       description: "Changes the color theme and remembers it.",
-      args: {
-        type: "object",
-        properties: {
-          themeId: { type: "string", description: "A theme id; omit to pick." },
-        },
-      },
+      args: z.object({
+        themeId: z.string().optional().describe("A theme id; omit to pick."),
+      }),
       icon: Palette,
-      execute: async (args?: { themeId?: string }) => {
+      execute: async (args) => {
         const { themes } = workbench;
         const save = (id: string) => {
           themes.setActive(id);
@@ -129,7 +126,7 @@ export const registerWorkbenchCommands = (
             void workbench.connection.invoke("settings.setTheme", id);
           }
         };
-        if (args?.themeId) return save(args.themeId);
+        if (args.themeId) return save(args.themeId);
         const original = themes.active.id;
         const choice = await dialogs.pick(
           "Select a color theme",
@@ -148,23 +145,22 @@ export const registerWorkbenchCommands = (
       category: "View",
       description:
         "Shows one of the left bar's views in the side bar, as clicking its icon does. Give its widgetId or its position from 0; without either the user picks.",
-      args: {
-        type: "object",
-        properties: {
-          widgetId: { type: "string" },
-          index: {
-            type: "number",
-            description: "Position in the left bar, from 0.",
-          },
-        },
-      },
+      args: z.object({
+        widgetId: z.string().optional(),
+        index: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe("Position in the left bar, from 0."),
+      }),
       icon: LayoutPanelLeft,
-      execute: async (args?: { widgetId?: string; index?: number }) => {
+      execute: async (args) => {
         const tabs = leftTabs();
         const tabId =
-          (args?.widgetId
+          (args.widgetId
             ? tabs.find((t) => t.widgetId === args.widgetId)?.id
-            : args?.index !== undefined
+            : args.index !== undefined
               ? tabs[args.index]?.id
               : undefined) ??
           (
@@ -179,7 +175,7 @@ export const registerWorkbenchCommands = (
             )
           )?.id;
         if (tabId) layout.focusTab(tabId);
-        else if (args?.widgetId)
+        else if (args.widgetId)
           layout.openWidget(args.widgetId, { part: "left" });
       },
     }),
@@ -218,19 +214,15 @@ export const registerWorkbenchCommands = (
       category: "Layout",
       description:
         "Shows or hides a part of the window. The center is always shown.",
-      args: {
-        type: "object",
-        properties: {
-          part: partArg,
-          visible: {
-            type: "boolean",
-            description: "Default: the opposite of now.",
-          },
-        },
-        required: ["part"],
-      },
+      args: z.object({
+        part: partArg,
+        visible: z
+          .boolean()
+          .optional()
+          .describe("Default: the opposite of now."),
+      }),
       icon: PanelLeft,
-      execute: (args: { part: PartId; visible?: boolean }) =>
+      execute: (args) =>
         layout.setPartVisible(
           args.part,
           args.visible ?? !isPartShown(layout.get(), args.part),
@@ -256,9 +248,9 @@ export const registerWorkbenchCommands = (
       category: "Layout",
       description:
         "Makes a part fill the window, or restores it. Defaults to the part holding the focused tab.",
-      args: { type: "object", properties: { part: partArg } },
+      args: z.object({ part: partArg.optional() }),
       icon: Maximize2,
-      execute: (args?: { part?: PartId }) => layout.toggleMaximize(args?.part),
+      execute: (args) => layout.toggleMaximize(args.part),
     }),
     register({
       id: "layout.listWidgets",
@@ -281,27 +273,19 @@ export const registerWorkbenchCommands = (
       category: "Layout",
       description:
         "Shows a widget in a tab: reveals its tab if it is open, else opens one in the given part (default: the widget's own part, else the center). Widget ids come from layout.listWidgets. Without a widgetId the user picks one. Returns the tab's id.",
-      args: {
-        type: "object",
-        properties: {
-          widgetId: { type: "string" },
-          part: partArg,
-          title: { type: "string" },
-          newTab: {
-            type: "boolean",
-            description: "Open another tab even if one is open.",
-          },
-        },
-      },
+      args: z.object({
+        widgetId: z.string().optional(),
+        part: partArg.optional(),
+        title: z.string().optional(),
+        newTab: z
+          .boolean()
+          .optional()
+          .describe("Open another tab even if one is open."),
+      }),
       icon: SquarePlus,
-      execute: async (args?: {
-        widgetId?: string;
-        part?: PartId;
-        title?: string;
-        newTab?: boolean;
-      }) => {
+      execute: async (args) => {
         const widgetId =
-          args?.widgetId ??
+          args.widgetId ??
           (
             await dialogs.pick(
               "Add a widget…",
@@ -325,9 +309,9 @@ export const registerWorkbenchCommands = (
           return workbench.commands.execute("agent.newChat");
         return {
           tabId: layout.openWidget(widgetId, {
-            part: args?.part,
-            title: args?.title,
-            newTab: args?.newTab,
+            part: args.part,
+            title: args.title,
+            newTab: args.newTab,
           }),
         };
       },
@@ -338,9 +322,9 @@ export const registerWorkbenchCommands = (
       category: "Layout",
       description:
         "Closes a tab (the focused one by default). The last agent chat stays.",
-      args: { type: "object", properties: { tabId: { type: "string" } } },
+      args: z.object({ tabId: z.string().optional() }),
       icon: X,
-      execute: (args?: { tabId?: string }) => layout.closeTab(args?.tabId),
+      execute: (args) => layout.closeTab(args.tabId),
     }),
     register({
       id: "layout.moveTab",
@@ -349,17 +333,13 @@ export const registerWorkbenchCommands = (
       hidden: true,
       description:
         "Moves a tab to a part, as dragging it does: before the tab at `index` there, or at the end.",
-      args: {
-        type: "object",
-        properties: {
-          tabId: { type: "string" },
-          part: partArg,
-          index: { type: "number" },
-        },
-        required: ["tabId", "part"],
-      },
+      args: z.object({
+        tabId: z.string(),
+        part: partArg,
+        index: z.number().int().min(0).optional(),
+      }),
       icon: Move,
-      execute: (args: { tabId: string; part: PartId; index?: number }) => {
+      execute: (args) => {
         if (!findTab(layout.get(), args.tabId))
           throw new Error(
             `No tab "${args.tabId}"; workbench.getState lists them.`,
@@ -373,12 +353,8 @@ export const registerWorkbenchCommands = (
       category: "Layout",
       hidden: true,
       description: "Shows a tab and focuses it.",
-      args: {
-        type: "object",
-        properties: { tabId: { type: "string" } },
-        required: ["tabId"],
-      },
-      execute: (args: { tabId: string }) => layout.focusTab(args.tabId),
+      args: z.object({ tabId: z.string() }),
+      execute: (args) => layout.focusTab(args.tabId),
     }),
     register({
       id: "layout.reset",
@@ -452,14 +428,11 @@ export const registerWorkbenchCommands = (
       icon: Plus,
       description:
         "Opens a new chat tab with its own conversation, beside the other chats. Chats run in parallel. Returns the new chat's id.",
-      args: {
-        type: "object",
-        properties: {
-          title: { type: "string", description: "Name of the tab." },
-        },
-      },
-      execute: (args?: { title?: string }) => {
-        const chatId = workbench.agentChats.open(args?.title);
+      args: z.object({
+        title: z.string().optional().describe("Name of the tab."),
+      }),
+      execute: (args) => {
+        const chatId = workbench.agentChats.open(args.title);
         workbench.focusChat(chatId);
         return { chatId };
       },
@@ -470,13 +443,10 @@ export const registerWorkbenchCommands = (
       category: "Agent",
       description:
         "Closes an agent chat tab (the one showing by default) and ends its conversation. The last tab stays.",
-      args: {
-        type: "object",
-        properties: { chatId: { type: "string" } },
-      },
-      execute: (args?: { chatId?: string }) =>
+      args: z.object({ chatId: z.string().optional() }),
+      execute: (args) =>
         workbench.agentChats.close(
-          args?.chatId ?? workbench.agentChats.activeId(),
+          args.chatId ?? workbench.agentChats.activeId(),
         ),
     }),
     register({

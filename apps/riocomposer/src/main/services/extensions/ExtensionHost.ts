@@ -1,3 +1,4 @@
+import { CODE, type CommandRouter } from "@riocomposer/core";
 import type {
   Disposable,
   FileSystem,
@@ -5,7 +6,6 @@ import type {
   HostExtension,
   RiocomposerPaths,
 } from "@riocomposer/sdk/host";
-import type { AgentPool } from "../agent/AgentPool";
 import type { RenderService } from "../render/RenderService";
 import type { SecretStore } from "../store/SecretStore";
 import type { StorageService } from "../store/StorageService";
@@ -20,7 +20,7 @@ export type BuiltinExtension = {
 
 export type ExtensionHostDeps = {
   paths: RiocomposerPaths;
-  agent: AgentPool;
+  commands: CommandRouter;
   fs: FileSystem;
   secrets: SecretStore;
   storage: StorageService;
@@ -28,6 +28,7 @@ export type ExtensionHostDeps = {
   launchArgs: readonly string[];
   render: RenderService;
   promptSecret: (title: string) => Promise<string | undefined>;
+  notify: (message: string, level: "info" | "error") => void;
   onEvent: (extensionId: string, event: string, payload: unknown) => void;
 };
 
@@ -85,8 +86,11 @@ export class ExtensionHost {
     const ctx: HostContext = {
       extension: { id, displayName: builtin.displayName, path: "" },
       paths: this.deps.paths,
-      agent: {
-        registerTool: (tool) => own(this.deps.agent.registerTool(id, tool)),
+      notify: (message, level = "info") => this.deps.notify(message, level),
+      commands: {
+        register: (command) => own(this.deps.commands.register(command, id)),
+        execute: (command, args) =>
+          this.deps.commands.run(command, args, CODE) as never,
       },
       rpc: {
         handle: (method, handler) => {

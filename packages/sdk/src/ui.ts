@@ -1,5 +1,6 @@
 import type {
   CommandDefinition,
+  CommandEntry,
   IconComponent,
   Keybinding,
   RiocomposerTheme,
@@ -161,12 +162,17 @@ export type ApprovalItem = {
   why?: string;
 };
 
-/** A question from the agent with OK and Cancel. `selectable` lets the user accept only some of the items. */
+/** The in-app agent's name as a caller: its cards are shown in the chat, every other agent's by the workbench. */
+export const IN_APP_AGENT = "pi";
+
+/** A question from an agent with OK and Cancel. `selectable` lets the user accept only some of the items. */
 export type ApprovalRequest = {
   id: string;
   title: string;
   items: ApprovalItem[];
   selectable: boolean;
+  /** The agent asking: `IN_APP_AGENT`, or one outside the app such as "mcp". */
+  from: string;
 };
 
 export type ApprovalsApi = {
@@ -175,8 +181,8 @@ export type ApprovalsApi = {
   onDidChange(listener: () => void): Disposable;
   /** Answers a request with the indices of the items accepted; none is a no. */
   resolve(id: string, accepted: number[]): void;
-  /** Declines everything waiting, e.g. because the user moved on. */
-  cancelAll(): void;
+  /** Declines everything one agent is waiting on, e.g. because the user moved on. */
+  cancelAll(from: string): void;
 };
 
 export type LayoutApi = {
@@ -317,13 +323,16 @@ export type UiContext = {
   /** Floating boxes above every view, e.g. the tray of Claude's running work. */
   overlays: OverlaysApi;
   commands: {
+    /** A command that runs in the workbench; give it `args` as a Zod schema (ADR 0030). */
     register<TArgs, TResult>(
       command: CommandDefinition<TArgs, TResult>,
     ): Disposable;
+    /** Runs any command, the workbench's or the host's, as the person using the UI. */
     execute<TResult = unknown>(id: string, args?: unknown): Promise<TResult>;
-    /** Every registered command. */
-    getAll(): CommandDefinition[];
+    /** Every command, the host's included. */
+    getAll(): CommandEntry[];
   };
+
   keybindings: { register(binding: Keybinding): Disposable };
   themes: {
     register(theme: RiocomposerTheme): Disposable;

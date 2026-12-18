@@ -1,7 +1,6 @@
-import { commandLabel } from "@riocomposer/ui";
-import type { BlockBounds, CommandSummary } from "../common/host-contract";
+import type { CommandSummary } from "@riocomposer/core";
+import type { BlockBounds } from "../common/host-contract";
 import type { IdleResult, WhenIdleOptions } from "./workbench/ActivityTracker";
-import { runAsAgent } from "./workbench/agentCommands";
 import type { Workbench } from "./workbench/Workbench";
 
 /** A part of the window (`left`, `center`, `bottom`, `right`) or the tab showing a widget. */
@@ -21,21 +20,11 @@ export const areaBounds = (area: ScreenArea): BlockBounds | undefined => {
   return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
 };
 
-export const commandSummaries = (workbench: Workbench): CommandSummary[] =>
-  workbench.commands.getAll().map((c) => ({
-    id: c.id,
-    title: commandLabel(c),
-    category: c.category,
-    description: c.description,
-    args: c.args,
-    owner: workbench.commandOwners.get(c.id),
-    approval: c.approval === "agent" || undefined,
-  }));
-
 /**
  * `window.__rio`: what Claude Code's rio-dev tools and the end-to-end tests
  * reach through the debugging port, next to clicking and typing (ADR 0029).
- * Commands run as a person runs them (no approval card) unless `asAgent`.
+ * Commands run as a person runs them (no approval card) unless `asAgent`,
+ * which goes through the router as an agent would (ADR 0030).
  */
 export type RioAutomation = {
   version: 1;
@@ -59,11 +48,14 @@ const plain = (value: unknown): unknown =>
 export const installAutomation = (workbench: Workbench): void => {
   window.__rio = {
     version: 1,
-    commands: () => commandSummaries(workbench),
+    commands: () => workbench.commands.summaries(),
     run: async (id, args, options) =>
       plain(
         options?.asAgent
-          ? await runAsAgent(workbench, id, args)
+          ? await workbench.connection.invoke("commands.run", id, args, {
+              kind: "agent",
+              agent: "rio-dev",
+            })
           : await workbench.commands.execute(id, args),
       ),
     whenIdle: (options) => workbench.activity.whenIdle(options),

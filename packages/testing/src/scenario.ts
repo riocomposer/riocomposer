@@ -46,7 +46,14 @@ export type ScenarioStep =
       y?: number;
       modifiers?: Modifiers;
     }
-  | { do: "run"; command: string; args?: unknown; asAgent?: boolean }
+  | {
+      do: "run";
+      command: string;
+      args?: unknown;
+      asAgent?: boolean;
+      /** false: go on at once, e.g. to click OK on the card an agent's call waits on. It must finish by the end. */
+      wait?: boolean;
+    }
   | { do: "idle"; timeoutMs?: number }
   | { do: "wait"; ms: number }
   | { do: "screenshot"; name: string; in?: Area | Target }
@@ -160,7 +167,12 @@ const eventually = async (attempt: () => Promise<void>, timeoutMs = 4000) => {
 const runStep = async (
   app: RioApp,
   step: ScenarioStep,
-  ctx: { projectDir: string; outDir: string; screenshots: string[] },
+  ctx: {
+    projectDir: string;
+    outDir: string;
+    screenshots: string[];
+    background: { step: ScenarioStep; done: Promise<unknown> }[];
+  },
 ) => {
   if ("do" in step) {
     switch (step.do) {
@@ -181,9 +193,16 @@ const runStep = async (
       }
       case "scroll":
         return app.scroll(step.target, step, { modifiers: step.modifiers });
-      case "run":
-        await app.run(step.command, step.args, { asAgent: step.asAgent });
+      case "run": {
+        const done = app.run(step.command, step.args, {
+          asAgent: step.asAgent,
+        });
+        if (step.wait === false) {
+          done.catch(() => {});
+          ctx.background.push({ step, done });
+        } else await done;
         return;
+      }
       case "idle": {
         const result = await app.whenIdle({ timeoutMs: step.timeoutMs });
         if (!result.idle)
@@ -279,6 +298,7 @@ export const runScenario = async (
     projectDir: join(copy, "projects", project),
     outDir,
     screenshots: [] as string[],
+    background: [] as { step: ScenarioStep; done: Promise<unknown> }[],
   };
   const results: StepResult[] = [];
   let failureSnapshot: string | undefined;
@@ -313,6 +333,25 @@ export const runScenario = async (
           writeFileSync(join(outDir, "failure.snapshot.yml"), failureSnapshot);
         break;
       }
+    }
+    for (const { step, done } of ctx.background) {
+      const started = Date.now();
+      const failed = await Promise.race([
+        done.then(
+          () => undefined,
+          (error: Error) => error.message.split("\n")[0],
+        ),
+        new Promise<string>((settle) =>
+          setTimeout(() => settle("Never finished."), 15_000),
+        ),
+      ]);
+      if (failed)
+        results.push({
+          step,
+          ok: false,
+          ms: Date.now() - started,
+          error: failed,
+        });
     }
   } finally {
     errors.push(

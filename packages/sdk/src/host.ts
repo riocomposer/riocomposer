@@ -1,3 +1,4 @@
+import type { CommandSpec } from "@riocomposer/core";
 import type { Disposable } from "./common/disposable";
 import type { ExtensionInfo } from "./common/extension";
 import type { FileSystem } from "./common/fs";
@@ -74,8 +75,17 @@ export type SecretsApi = {
 export type HostContext = {
   extension: Pick<ExtensionInfo, "id" | "displayName" | "path">;
   paths: RiocomposerPaths;
-  agent: {
-    registerTool<TParams>(tool: AgentToolDefinition<TParams>): Disposable;
+  /**
+   * Commands that run here, in the main process (ADR 0030): the palette, the
+   * agent, MCP clients and every other surface reach them through the router.
+   * Define them with `defineCommand` from `@riocomposer/core`.
+   */
+  /** Shows a short message to the person, if a window is open. */
+  notify(message: string, level?: "info" | "error"): void;
+  commands: {
+    register(command: CommandSpec): Disposable;
+    /** Runs any command, here or in the workbench, as code acting for the original caller. */
+    execute<TResult = unknown>(id: string, args?: unknown): Promise<TResult>;
   };
   /** Methods the extension's widgets can call via `ctx.host.call(...)`. */
   rpc: {
@@ -114,6 +124,7 @@ export type HostExtension = {
 export const defineHostExtension = (extension: HostExtension): HostExtension =>
   extension;
 
+/** For the main process's own agent tools (the command gateway); extensions add commands, not tools. */
 export const defineAgentTool = <TParams>(
   tool: AgentToolDefinition<TParams>,
 ): AgentToolDefinition<TParams> => tool;

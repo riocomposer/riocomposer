@@ -1,5 +1,6 @@
 import { defineUiExtension } from "@riocomposer/sdk";
 import { ScrollText } from "lucide-react";
+import { z } from "zod";
 import { PromptsWidget } from "./PromptsWidget";
 
 export default defineUiExtension({
@@ -36,12 +37,8 @@ export default defineUiExtension({
       hidden: true,
       description:
         "A prompt's wording, with {{variables}} where data is filled in.",
-      args: {
-        type: "object",
-        properties: { id: { type: "string" } },
-        required: ["id"],
-      },
-      execute: async ({ id }: { id: string }) => {
+      args: z.object({ id: z.string() }),
+      execute: async ({ id }) => {
         const prompt = (await ctx.prompts.list()).find((p) => p.id === id);
         if (!prompt) throw new Error(`There is no prompt "${id}".`);
         return prompt;

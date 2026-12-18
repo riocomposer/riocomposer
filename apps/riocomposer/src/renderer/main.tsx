@@ -1,10 +1,9 @@
-import { proposeActions, runAsAgent } from "./workbench/agentCommands";
 import "./styles.css";
 import { PathPickerContext, showToast } from "@riocomposer/ui";
 import { createRoot } from "react-dom/client";
 import { BUILTIN_EXTENSIONS } from "../builtin-extensions/manifest";
 import { builtinUiExtensions } from "../builtin-extensions/ui";
-import { areaBounds, commandSummaries, installAutomation } from "./automation";
+import { areaBounds, installAutomation } from "./automation";
 import { createHostConnection, serveRendererRequests } from "./host/connection";
 import { ActivityTracker } from "./workbench/ActivityTracker";
 import { App } from "./workbench/components/App";
@@ -41,10 +40,17 @@ const start = async () => {
   );
 
   serveRendererRequests(connection, {
-    "commands.list": () => commandSummaries(workbench),
-    "commands.execute": (id, args) => runAsAgent(workbench, id, args),
-    "approvals.propose": (title, actions) =>
-      proposeActions(workbench, title, actions),
+    "commands.listLocal": () => workbench.commands.localSummaries(),
+    "commands.runLocal": (id, args, caller) =>
+      workbench.commands.execute(id, args, caller),
+    "commands.describe": (id, args) => workbench.commands.describe(id, args),
+    "approvals.request": ({ title, items, selectable, caller }) =>
+      workbench.approvals.request(
+        title,
+        items,
+        selectable,
+        caller.kind === "agent" ? caller.agent : caller.kind,
+      ),
     "screen.bounds": (area) => areaBounds(area),
     "screen.whenIdle": (options) => workbench.activity.whenIdle(options),
     "dialogs.confirm": (title, message) =>

@@ -1,4 +1,9 @@
 import type {
+  ApprovalRequest,
+  Caller,
+  CommandSummary,
+} from "@riocomposer/core";
+import type {
   AgentEvent,
   AgentModel,
   AgentSessionSummary,
@@ -44,6 +49,8 @@ export type Settings = {
      */
     endpoint?: { baseUrl?: string; token?: string };
   };
+  /** Rio's commands for agents outside the app, such as Claude Code, over MCP on 127.0.0.1 (ADR 0030). */
+  mcp?: { enabled?: boolean; port?: number };
 };
 
 export type HostMethods = {
@@ -84,6 +91,10 @@ export type HostMethods = {
   "storage.set": (scope: string, key: string, value: unknown) => void;
 
   /** Starts the conversation behind a chat tab. The first chat resumes the latest session, others start a new one. Opening an open chat does nothing. */
+  /** The host's commands, which the workbench mirrors (ADR 0030). */
+  "commands.host": () => CommandSummary[];
+  /** Runs any command through the router, for a person or (from rio-dev) an agent. */
+  "commands.run": (id: string, args: unknown, caller: Caller) => unknown;
   "agent.open": (chatId: string, options?: { fresh?: boolean }) => void;
   "agent.close": (chatId: string) => void;
   "agent.getState": (chatId: string) => AgentState;
@@ -126,6 +137,8 @@ export type HostEvents = {
   "layout.changedOnDisk": Layout;
   "agent.event": { chatId: string; event: AgentEvent };
   "extensions.event": { extensionId: string; event: string; payload: unknown };
+  /** The host's commands changed; the workbench mirrors them (ADR 0030). */
+  "commands.hostChanged": CommandSummary[];
   "renderer.request": {
     requestId: string;
     method: keyof RendererMethods;
@@ -140,42 +153,15 @@ export type BlockBounds = {
   height: number;
 };
 
-export type CommandSummary = {
-  id: string;
-  title: string;
-  category?: string;
-  description?: string;
-  /** JSON Schema of the argument object, so a caller (the agent) knows how to call it. */
-  args?: Record<string, unknown>;
-  /** The part of Riocomposer that provides it. */
-  owner?: string;
-  /** The user is asked to approve before the agent's call runs. */
-  approval?: boolean;
-};
-
-export type ProposedAction = {
-  command: string;
-  args?: unknown;
-  /** Why the agent suggests it. */
-  why?: string;
-};
-
-export type ProposalOutcome = {
-  command: string;
-  status: "done" | "declined" | "failed";
-  result?: unknown;
-  error?: string;
-};
-
 /** Things only the UI knows or can do, which the host (and so the agent) may ask for. */
 export type RendererMethods = {
-  "commands.list": () => CommandSummary[];
-  "commands.execute": (id: string, args: unknown) => unknown;
-  /** Shows the user a list of actions to approve, runs the ones they accept, and says what happened to each. */
-  "approvals.propose": (
-    title: string,
-    actions: ProposedAction[],
-  ) => ProposalOutcome[];
+  /** The workbench's own commands, for the router (ADR 0030). */
+  "commands.listLocal": () => CommandSummary[];
+  /** Runs one of the workbench's own commands for a caller the router has already let through. */
+  "commands.runLocal": (id: string, args: unknown, caller: Caller) => unknown;
+  "commands.describe": (id: string, args: unknown) => string;
+  /** Shows an approval card; resolves with the indexes of the accepted items. */
+  "approvals.request": (request: ApprovalRequest) => number[];
   /** Where a part (`left`, `center`, `bottom`, `right`) or a widget's tab is on screen. */
   "screen.bounds": (area: {
     part?: string;

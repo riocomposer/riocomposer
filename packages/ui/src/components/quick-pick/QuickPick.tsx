@@ -1,5 +1,5 @@
+import { commandLabel } from "@riocomposer/core";
 import type { CommandRegistry } from "../../commands/CommandRegistry";
-import { commandLabel } from "../../commands/CommandRegistry";
 import type { KeybindingRegistry } from "../../keybindings/KeybindingRegistry";
 import { formatKeybinding } from "../../keybindings/keyParser";
 import type { MenuItem } from "../../menu/types";

@@ -118,7 +118,7 @@ export const createUiContext = (
       onDidChange: (listener) =>
         store.add(workbench.approvals.onDidChange(listener)),
       resolve: (id, accepted) => workbench.approvals.resolve(id, accepted),
-      cancelAll: () => workbench.approvals.cancelAll(),
+      cancelAll: (from) => workbench.approvals.cancelAll(from),
     },
     agentPrompts: {
       attach: (prompt, question) => {

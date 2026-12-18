@@ -27,8 +27,9 @@
     "lint:fix": "biome check . --write --unsafe"
   },
   "peerDependencies": {
-    "react": "^19.2.5",
-    "@riocomposer/ui": "*"
+    "@riocomposer/core": "*",
+    "@riocomposer/ui": "*",
+    "react": "^19.2.5"
   },
   "peerDependenciesMeta": {
     "react": {
@@ -36,9 +37,10 @@
     }
   },
   "devDependencies": {
+    "@riocomposer/core": "*",
+    "@riocomposer/ui": "*",
     "@types/react": "^19.2.14",
     "tsup": "^8.5.1",
-    "typescript": "^5.9.3",
-    "@riocomposer/ui": "*"
+    "typescript": "^5.9.3"
   }
 }

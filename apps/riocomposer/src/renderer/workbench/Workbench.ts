@@ -1,3 +1,4 @@
+import type { Caller, CommandSummary } from "@riocomposer/core";
 import type {
   AgentClient,
   AppInfo,
@@ -75,6 +76,7 @@ export class Workbench {
     public settings: Settings,
     layout: Layout,
     prompts: PromptInfo[],
+    hostCommands: CommandSummary[],
   ) {
     this.catalog = prompts;
     this.activity = activity;
@@ -138,6 +140,12 @@ export class Workbench {
     this.syncChatTabs();
     this.agentChats.onDidChange(() => this.syncChatTabs());
     this.widgets.onDidChange(() => this.placeWidgets());
+    const runHost = (id: string, args: unknown, caller: Caller) =>
+      connection.invoke("commands.run", id, args, caller);
+    this.commands.mirrorHost(hostCommands, runHost);
+    connection.on("commands.hostChanged", (list) =>
+      this.commands.mirrorHost(list, runHost),
+    );
     this.approvals.onDidChange(() => this.syncAgentWork());
     connection.on("agent.event", ({ chatId, event }) => {
       if (event.type !== "state") return;
@@ -296,12 +304,14 @@ export class Workbench {
     connection: HostConnection,
     activity: ActivityTracker,
   ): Promise<Workbench> {
-    const [appInfo, settings, stored, prompts] = await Promise.all([
-      connection.invoke("app.info"),
-      connection.invoke("settings.get"),
-      connection.invoke("layout.load"),
-      connection.invoke("prompts.list"),
-    ]);
+    const [appInfo, settings, stored, prompts, hostCommands] =
+      await Promise.all([
+        connection.invoke("app.info"),
+        connection.invoke("settings.get"),
+        connection.invoke("layout.load"),
+        connection.invoke("prompts.list"),
+        connection.invoke("commands.host"),
+      ]);
     return new Workbench(
       connection,
       activity,
@@ -309,6 +319,7 @@ export class Workbench {
       settings,
       isValidLayout(stored) ? stored : emptyLayout(),
       prompts,
+      hostCommands,
     );
   }
 }

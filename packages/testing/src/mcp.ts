@@ -370,7 +370,7 @@ tool(
 tool(
   server,
   "rio_run",
-  "Runs a command as a person does from the palette (no approval card), or as the in-app agent with asAgent (approval cards appear). Returns its result. Prefer clicking when you are testing the UI; use commands to set up and to read state (rio.editorState, rio.timeline, workbench.getState).",
+  "Runs a command as a person does from the palette (no approval card), or as an agent with asAgent: it goes through the main router, so approval cards appear in the Agent requests panel at the bottom right. Returns its result. Prefer clicking when you are testing the UI; use commands to set up and to read state (rio.editorState, rio.timeline, workbench.getState).",
   {
     command: z.string(),
     args: z.any().optional(),

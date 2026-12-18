@@ -25,6 +25,7 @@ import {
   defaultVideoPath,
   renderProjectOf,
 } from "../builtin-extensions/rio/renderJob";
+import { runMcpBridge } from "./mcpBridge";
 
 /** Draws frames; only there when the CLI runs inside the app (`rio render`, `rio snapshot`). */
 export type CliRenderer = (
@@ -32,7 +33,7 @@ export type CliRenderer = (
   options?: RenderOptions,
 ) => Promise<RenderResult>;
 
-export const HEADLESS_COMMANDS = ["new", "check", "timeline", "help"];
+export const HEADLESS_COMMANDS = ["new", "check", "timeline", "mcp", "help"];
 /** Commands that draw frames, so they run inside the app's Electron. */
 export const RENDER_COMMANDS = ["render", "snapshot"];
 
@@ -49,6 +50,9 @@ const HELP = `rio — the Rio video editor
         [--from <s> --to <s> --workspace <dir>]
   rio snapshot [project] --at <s>    save the frame at <s> as a PNG; --at 1,2.5 saves several
         [-o out.png --width <px> --workspace <dir>]
+
+  rio mcp                            an MCP server on stdio for Claude Code and other agents;
+                                     it reaches the open app (set "mcp": { "enabled": true })
 
 Options for check, timeline, render and snapshot: --no-modules skips running workspace module code.`;
 
@@ -177,6 +181,8 @@ export const runCli = async (
       case "help":
         io.out(HELP);
         return 0;
+      case "mcp":
+        return await runMcpBridge();
       case "new": {
         const [what, target] = positional;
         if (what === "workspace") {

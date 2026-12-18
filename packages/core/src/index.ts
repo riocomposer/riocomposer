@@ -2,6 +2,41 @@
 
 // Authorization primitives
 export { type Actor, createActor, type Policy } from "./authz/actor";
+export {
+  type ApprovalItem,
+  type ApprovalRequest,
+  CommandRouter,
+  DECLINED,
+  type ProposalOutcome,
+  type ProposedAction,
+  type UiEndpoint,
+} from "./commands/CommandRouter";
+// Commands: one definition, one router (ADR 0030)
+export {
+  argsJsonSchema,
+  type Caller,
+  CODE,
+  CommandArgsError,
+  type CommandContent,
+  type CommandContext,
+  type CommandMeta,
+  CommandNotFoundError,
+  type CommandRuns,
+  type CommandSpec,
+  type CommandSummary,
+  type ContentPart,
+  commandLabel,
+  content,
+  defineCommand,
+  describeCall,
+  image,
+  isCommandContent,
+  PERSON,
+  parseArgs,
+  summarize,
+  text,
+} from "./commands/command";
+export type { Disposable } from "./commands/disposable";
 export * from "./schema/empty-schema";
 export * from "./schema/error-schema";
 export * from "./schema/errors";

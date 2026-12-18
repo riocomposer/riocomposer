@@ -16,7 +16,13 @@ const context = (args: string[]): HostContext => {
   return {
     extension: { id: "rio", displayName: "Rio", path: "" },
     paths: {} as HostContext["paths"],
-    agent: { registerTool: () => ({ dispose() {} }) },
+    notify() {},
+    commands: {
+      register: () => ({ dispose() {} }),
+      execute: async () => {
+        throw new Error("No commands in tests.");
+      },
+    },
     rpc: { handle: () => ({ dispose() {} }), emit: () => void changes++ },
     secrets: {} as HostContext["secrets"],
     storage: {

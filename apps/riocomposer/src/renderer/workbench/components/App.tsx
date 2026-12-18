@@ -10,6 +10,7 @@ import { useEffect } from "react";
 import { isPartShown } from "../layout/layoutModel";
 import { useLayout, useWorkbench } from "../WorkbenchContext";
 import { ActivityBar } from "./ActivityBar";
+import { AgentApprovals } from "./AgentApprovals";
 import { Overlays } from "./Overlays";
 import { PartView } from "./Part";
 import { Sash } from "./Sash";
@@ -119,6 +120,7 @@ const Shell = () => {
       </TabDragProvider>
       <StatusBar />
       <Overlays />
+      <AgentApprovals />
     </div>
   );
 };

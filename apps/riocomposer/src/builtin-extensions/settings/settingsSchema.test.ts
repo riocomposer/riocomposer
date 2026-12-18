@@ -30,6 +30,7 @@ describe("buildSettingsSchema", () => {
       "keybindings",
       "views",
       "agent",
+      "mcp",
     ]);
   });
 
