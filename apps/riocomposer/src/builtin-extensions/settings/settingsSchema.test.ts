@@ -116,4 +116,50 @@ describe("the settings schema and the settings the app writes", () => {
       ),
     ).toEqual([]);
   });
+
+  it("allows every agent backend and their options, and only their models where they belong", () => {
+    const agent = schema.properties.agent.properties;
+    expect(agent.backend.enum).toEqual([
+      "pi",
+      "claude-code",
+      "codex",
+      "opencode",
+    ]);
+    expect(
+      missingFrom(
+        schema,
+        {
+          agent: {
+            backend: "claude-code",
+            claudeCode: {
+              model: "opus",
+              apiKey: "$ANTHROPIC_API_KEY",
+              executable: "/x/claude",
+            },
+            codex: { model: "gpt-5", executable: "/x/codex" },
+            opencode: { model: "openrouter/anthropic/claude-sonnet-4" },
+          },
+        },
+        "settings",
+      ),
+    ).toEqual([]);
+    expect(
+      new RegExp(agent.claudeCode.properties.apiKey.pattern).test("sk-ant-x"),
+    ).toBe(false);
+
+    const withClaude = buildSettingsSchema({
+      ...input,
+      models: [
+        {
+          provider: "anthropic",
+          id: "opus",
+          name: "Opus",
+          backend: "claude-code",
+        },
+      ],
+    }) as Json;
+    const props = withClaude.properties.agent.properties;
+    expect(props.model.anyOf).toBeUndefined();
+    expect(props.claudeCode.properties.model.anyOf[0].enum).toEqual(["opus"]);
+  });
 });

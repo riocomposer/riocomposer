@@ -124,7 +124,7 @@ export default defineUiExtension({
       description:
         "What the agent knows about Rio while the Rio view is showing.",
       area: "Views",
-      runtime: "pi",
+      runtime: "in-app",
       placement: "system",
       variables: [
         {

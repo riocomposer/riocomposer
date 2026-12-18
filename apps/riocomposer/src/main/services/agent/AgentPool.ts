@@ -41,6 +41,13 @@ export class AgentPool {
     host.dispose();
   }
 
+  /** Reopens every chat on a freshly built host, e.g. after the user picked another backend. */
+  async reopenAll(): Promise<void> {
+    const ids = [...this.hosts.keys()];
+    for (const chatId of ids) this.close(chatId);
+    await Promise.all(ids.map((chatId) => this.open(chatId)));
+  }
+
   get(chatId: string): AgentHost {
     const host = this.hosts.get(chatId);
     if (!host) throw new Error(`There is no chat ${chatId}`);

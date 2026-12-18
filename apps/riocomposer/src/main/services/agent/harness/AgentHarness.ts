@@ -7,10 +7,11 @@ import type { AgentToolDefinition } from "@riocomposer/sdk/host";
 import type { SystemSection } from "../../../../common/agentPrompts";
 
 /**
- * The seam between the shared AgentHost and one agent runtime. The in-app
- * agent is always pi; Claude Code is used for code through ClaudeRunner. A harness only drives its agent loop and translates it into
- * neutral messages and events; state, the transcript, the tool registry and
- * the UI contract are shared by every harness.
+ * The seam between the shared AgentHost and one agent backend (ADR 0031): pi,
+ * Claude Code, Codex or OpenCode, chosen by `agent.backend`. A harness only
+ * drives its agent loop and translates it into neutral messages and events;
+ * state, the transcript, the tool registry and the UI contract are shared by
+ * every harness, so the UI never knows which backend runs.
  */
 
 export type AgentDialogs = {
@@ -82,6 +83,10 @@ export type SessionRef =
 
 export type AgentHarness = {
   readonly id: string;
+  /** The backend as the user knows it, e.g. "Claude Code". */
+  readonly name: string;
+  /** What the user does when there is no model to run, e.g. log in. */
+  readonly setupHint: string;
   readonly capabilities: HarnessCapabilities;
   /** Initializes the runtime and opens a session (the most recent by default); returns its history. */
   start(ref?: SessionRef): Promise<NeutralMessage[]>;

@@ -11,6 +11,8 @@ const createFakeHarness = (history: NeutralMessage[] = []) => {
   let running = false;
   const harness = {
     id: "fake",
+    name: "Fake",
+    setupHint: "Set it up.",
     capabilities: { steer: true },
     start: vi.fn(async () => history),
     openSession: vi.fn(async () => []),

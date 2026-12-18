@@ -18,7 +18,7 @@ export type PromptInfo = {
   description: string;
   /** Where it is used, for grouping in listings, e.g. "Agent", "Analysis". */
   area: string;
-  runtime: "pi" | "claude";
+  runtime: "in-app" | "claude";
   placement: PromptPlacement;
   variables: PromptVariable[];
   /** The wording, with `{{variable}}` where data is filled in. */

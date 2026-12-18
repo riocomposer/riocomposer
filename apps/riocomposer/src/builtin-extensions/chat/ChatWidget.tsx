@@ -1,4 +1,5 @@
 import {
+  type AgentModel,
   type ChatImage,
   type ChatMessage,
   IN_APP_AGENT,
@@ -35,6 +36,9 @@ type Pending = {
   /** How many user messages the transcript held when this was sent; one more means the host has it. */
   baseline: number;
 };
+
+/** A model as the picker lists it: its name, and whose it is. */
+const modelLabel = (model: AgentModel) => `${model.name} · ${model.provider}`;
 
 const userMessageCount = (messages: ChatMessage[]) =>
   messages.filter((m) => m.role === "user").length;
@@ -203,10 +207,10 @@ export const ChatWidget = ({
     const models = await agent.listModels();
     if (models.length === 0)
       return ctx.notify(
-        "No models available. Connect your model endpoint first.",
+        state?.setupHint ?? "No models available. Set up the agent first.",
         "error",
       );
-    const labels = models.map((m) => `${m.provider}/${m.id}`);
+    const labels = models.map((m) => modelLabel(m));
     const choice = await ctx.dialogs.select("Select model…", labels);
     const model = models[labels.indexOf(choice ?? "")];
     if (model) await agent.setModel(model.provider, model.id);
@@ -223,7 +227,14 @@ export const ChatWidget = ({
     state.status === "error" ||
     (!state.model && state.status !== "starting")
   ) {
-    return <ModelSetup ctx={ctx} error={state.error} />;
+    return (
+      <ModelSetup
+        ctx={ctx}
+        backend={state.backend}
+        hint={state.setupHint}
+        error={state.error}
+      />
+    );
   }
 
   return (
@@ -353,9 +364,8 @@ export const ChatWidget = ({
             title="Change model"
             onClick={() => void pickModel()}
           >
-            {state.model
-              ? `${state.model.provider}/${state.model.id}`
-              : "no model"}
+            {state.backend && `${state.backend} · `}
+            {state.model ? state.model.name : "no model"}
           </button>
           <div className="flex-1" />
           <Button

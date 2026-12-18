@@ -1,8 +1,9 @@
 import type { Disposable } from "./disposable";
 
 /**
- * A serializable projection of the pi agent's transcript. The host keeps it
- * up to date from pi's event stream, so UIs never depend on pi internals.
+ * A serializable projection of the agent's transcript, whichever backend runs
+ * it (pi, Claude Code, Codex, OpenCode). The host keeps it up to date from the
+ * backend's events, so UIs never depend on a backend.
  */
 /** A base64-encoded image, e.g. one pasted into a prompt. */
 export type ChatImage = { data: string; mimeType: string };
@@ -35,10 +36,16 @@ export type AgentModel = {
   provider: string;
   id: string;
   name: string;
+  /** The backend that runs it, e.g. "pi" or "claude-code" (ADR 0031). */
+  backend?: string;
 };
 
 export type AgentState = {
   status: "starting" | "idle" | "running" | "error";
+  /** The backend running this chat, as the user knows it, e.g. "Claude Code". */
+  backend?: string;
+  /** What to do when the backend has no model it can run, e.g. "Run `claude` and log in". */
+  setupHint?: string;
   sessionId?: string;
   sessionFile?: string;
   cwd: string;

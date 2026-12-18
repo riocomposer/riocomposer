@@ -105,7 +105,7 @@ export const PromptsWidget = ({ ctx }: WidgetProps) => {
             <p className="text-sm">{current.description}</p>
             <div className="flex flex-wrap gap-1.5">
               <Tag>
-                {current.runtime === "pi" ? "in-app agent (pi)" : "Claude Code"}
+                {current.runtime === "in-app" ? "in-app agent" : "Claude Code"}
               </Tag>
               <Tag>{PLACEMENT_TITLES[current.placement]}</Tag>
               <Tag>{SOURCE_TITLES[current.source]}</Tag>

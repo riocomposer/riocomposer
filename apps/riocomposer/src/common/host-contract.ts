@@ -25,6 +25,7 @@ import type {
   PathCheckResult,
   PathPickerOptions,
 } from "@riocomposer/ui";
+import type { AgentBackendId } from "./agentBackends";
 import type { PromptRef } from "./agentPrompts";
 
 /**
@@ -39,8 +40,11 @@ export type Settings = {
   /** Rename, hide or reorder views (the left bar), and give a view its own instructions for the agent. */
   views: ViewsSettings;
   agent: {
+    /** Which agent runs the chats; pi when unset. */
+    backend?: AgentBackendId;
     /** Working directory for the agent; defaults to the user's home. */
     cwd?: string;
+    /** pi's model. */
     model?: { provider: string; id: string };
     thinkingLevel?: string;
     /**
@@ -48,6 +52,15 @@ export type Settings = {
      * own providers. `token` names an environment variable (`$NAME`), never a value.
      */
     endpoint?: { baseUrl?: string; token?: string };
+    claudeCode?: {
+      model?: string;
+      /** An Anthropic API key as `$NAME`; without it, your Claude Code login is used. */
+      apiKey?: string;
+      /** The `claude` binary to run instead of the bundled one. */
+      executable?: string;
+    };
+    codex?: { model?: string; executable?: string };
+    opencode?: { model?: string; executable?: string };
   };
   /** Rio's commands for agents outside the app, such as Claude Code, over MCP on 127.0.0.1 (ADR 0030). */
   mcp?: { enabled?: boolean; port?: number };

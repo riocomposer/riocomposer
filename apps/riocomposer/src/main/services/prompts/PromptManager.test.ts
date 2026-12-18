@@ -7,7 +7,7 @@ const def = (patch = {}) => ({
   title: "One",
   description: "d",
   area: "Test",
-  runtime: "pi" as const,
+  runtime: "in-app" as const,
   placement: "message" as const,
   variables: [{ name: "name", description: "who" }],
   template: "Hello {{name}}!",

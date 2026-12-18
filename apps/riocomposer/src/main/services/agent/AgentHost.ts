@@ -42,11 +42,16 @@ export class AgentHost {
   private flushTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly options: AgentHostOptions) {
-    this.state = { status: "starting", cwd: options.cwd };
     this.transcript = new Transcript((message) => this.queueMessage(message));
     this.harness = options.createHarness((event) =>
       this.handleHarnessEvent(event),
     );
+    this.state = {
+      status: "starting",
+      cwd: options.cwd,
+      backend: this.harness.name,
+      setupHint: this.harness.setupHint,
+    };
   }
 
   async start(ref?: SessionRef): Promise<void> {

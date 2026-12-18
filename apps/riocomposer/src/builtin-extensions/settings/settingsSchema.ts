@@ -1,3 +1,8 @@
+import {
+  AGENT_BACKENDS,
+  type AgentBackendId,
+} from "../../common/agentBackends";
+
 /**
  * The JSON Schema of `~/.riocomposer/settings.json`. Built from what is installed
  * right now, so themes, commands, widgets and models
@@ -10,7 +15,8 @@ export type SettingsSchemaInput = {
   themes: { id: string; name: string }[];
   commands: Named[];
   views: Named[];
-  models: { provider: string; id: string; name: string }[];
+  /** The models of the backend that runs the chats; `backend` says whose they are (pi when unset). */
+  models: { provider: string; id: string; name: string; backend?: string }[];
 };
 
 type Schema = Record<string, unknown>;
@@ -48,8 +54,31 @@ const ICON = {
 export const buildSettingsSchema = (input: SettingsSchemaInput): Schema => {
   const viewId = knownIds(input.views, "A widget id.");
 
+  const piModels = input.models.filter((m) => (m.backend ?? "pi") === "pi");
+  /** A backend's model, as the id its own CLI takes. */
+  const backendModel = (backend: AgentBackendId, description: string) => {
+    const models = input.models.filter((m) => m.backend === backend);
+    return models.length === 0
+      ? { type: "string", description }
+      : {
+          description,
+          anyOf: [
+            {
+              type: "string",
+              enum: models.map((m) => m.id),
+              markdownEnumDescriptions: models.map((m) => m.name),
+            },
+            { type: "string" },
+          ],
+        };
+  };
+  const executable = (binary: string): Schema => ({
+    type: "string",
+    description: `The \`${binary}\` binary to run, when it is not on your PATH.`,
+  });
+
   const modelsByProvider = new Map<string, typeof input.models>();
-  for (const model of input.models) {
+  for (const model of piModels) {
     modelsByProvider.set(model.provider, [
       ...(modelsByProvider.get(model.provider) ?? []),
       model,
@@ -57,7 +86,7 @@ export const buildSettingsSchema = (input: SettingsSchemaInput): Schema => {
   }
   const model: Schema = {
     type: "object",
-    description: "The agent's model.",
+    description: 'pi\'s model (agent.backend "pi").',
     required: ["provider", "id"],
     additionalProperties: false,
     properties: {
@@ -158,6 +187,15 @@ export const buildSettingsSchema = (input: SettingsSchemaInput): Schema => {
         type: "object",
         additionalProperties: false,
         properties: {
+          backend: {
+            type: "string",
+            description:
+              "Which agent runs the chats. The chat looks and works the same whichever it is; changing it reopens the chats.",
+            enum: AGENT_BACKENDS.map((b) => b.id),
+            markdownEnumDescriptions: AGENT_BACKENDS.map(
+              (b) => `${b.name}: ${b.description}`,
+            ),
+          },
           cwd: {
             type: "string",
             description:
@@ -181,6 +219,45 @@ export const buildSettingsSchema = (input: SettingsSchemaInput): Schema => {
                 description:
                   "The environment variable holding the token, as $NAME. Never the token itself.",
               },
+            },
+          },
+          claudeCode: {
+            type: "object",
+            description: 'Claude Code (agent.backend "claude-code").',
+            additionalProperties: false,
+            properties: {
+              model: backendModel(
+                "claude-code",
+                "A model alias or id, e.g. opus, sonnet or claude-opus-5-5.",
+              ),
+              apiKey: {
+                type: "string",
+                pattern: "^\\$[A-Za-z_][A-Za-z0-9_]*$",
+                description:
+                  "An Anthropic API key, as the environment variable holding it ($NAME). Without it, your Claude Code login is used.",
+              },
+              executable: executable("claude"),
+            },
+          },
+          codex: {
+            type: "object",
+            description: 'Codex (agent.backend "codex").',
+            additionalProperties: false,
+            properties: {
+              model: backendModel("codex", "A Codex model id."),
+              executable: executable("codex"),
+            },
+          },
+          opencode: {
+            type: "object",
+            description: 'OpenCode (agent.backend "opencode").',
+            additionalProperties: false,
+            properties: {
+              model: backendModel(
+                "opencode",
+                "provider/model, e.g. openrouter/anthropic/claude-sonnet-4.",
+              ),
+              executable: executable("opencode"),
             },
           },
         },

@@ -163,7 +163,7 @@ export type ApprovalItem = {
 };
 
 /** The in-app agent's name as a caller: its cards are shown in the chat, every other agent's by the workbench. */
-export const IN_APP_AGENT = "pi";
+export const IN_APP_AGENT = "in-app";
 
 /** A question from an agent with OK and Cancel. `selectable` lets the user accept only some of the items. */
 export type ApprovalRequest = {

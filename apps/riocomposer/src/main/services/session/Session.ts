@@ -2,7 +2,11 @@ import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { CommandRouter } from "@riocomposer/core";
-import type { Layout, RiocomposerPaths } from "@riocomposer/sdk";
+import {
+  IN_APP_AGENT,
+  type Layout,
+  type RiocomposerPaths,
+} from "@riocomposer/sdk";
 import {
   type BrowserWindow,
   dialog,
@@ -20,7 +24,7 @@ import { createElectronTransport } from "../../rpc/electronTransport";
 import { HostServer } from "../../rpc/HostServer";
 import { AgentHost } from "../agent/AgentHost";
 import { AgentPool } from "../agent/AgentPool";
-import { PiHarness } from "../agent/harness/pi/PiHarness";
+import { backendId, createHarness, saveModel } from "../agent/harness/backends";
 import { ModelAccess } from "../agent/ModelAccess";
 import { createRiocomposerTools } from "../agent/riocomposerTools";
 import { createGateway } from "../commands/gateway";
@@ -103,15 +107,16 @@ export class Session {
         new AgentHost({
           cwd: agentCwd,
           createHarness: (emit) =>
-            new PiHarness({
+            createHarness({
+              settings: deps.settings.get(),
               agentDir: paths.agentDir,
               cwd: agentCwd,
-              model: deps.settings.get().agent.model,
-              modelAccess: this.modelAccess,
-              appendSystemPrompt: renderPrompt("agent.base", {
+              systemPrompt: renderPrompt("agent.base", {
                 riocomposer_home: paths.home,
               }),
+              modelAccess: this.modelAccess,
               dialogs: this.agentDialogs(),
+              env: process.env,
               emit,
             }),
           onEvent: (event) =>
@@ -153,7 +158,7 @@ export class Session {
       this.server.emit("commands.hostChanged", this.commands.hostCommands()),
     );
     for (const tool of createRiocomposerTools(
-      createGateway(this.commands, { kind: "agent", agent: "pi" }),
+      createGateway(this.commands, { kind: "agent", agent: IN_APP_AGENT }),
     )) {
       this.agent.registerTool("riocomposer", tool);
     }
@@ -236,7 +241,7 @@ export class Session {
                 title: `Your instructions for ${viewId}`,
                 description: `Written by you in settings.json under views.overrides.${viewId}.agentPrompt. Part of the agent's system prompt while that widget is on screen.`,
                 area: "Your instructions",
-                runtime: "pi" as const,
+                runtime: "in-app" as const,
                 placement: "system" as const,
                 template: override.agentPrompt,
               },
@@ -251,11 +256,16 @@ export class Session {
     const promptChanges = prompts.onDidChange(() =>
       this.server.emit("prompts.changed", undefined),
     );
+    let backend = backendId(this.deps.settings.get());
     this.disposers.push(
       () => promptChanges.dispose(),
       this.deps.settings.onChange((value) => {
         this.syncViewPrompts(value.views);
         void this.syncMcp(value.mcp);
+        if (backendId(value) !== backend) {
+          backend = backendId(value);
+          void this.agent.reopenAll();
+        }
         this.server.emit("settings.changed", value);
       }),
       this.layoutFile.onExternalChange((layout) =>
@@ -448,7 +458,7 @@ export class Session {
       "agent.setModel": async (chatId, provider, id) => {
         await agent.get(chatId).setModel(provider, id);
         await settings.update({
-          agent: { ...settings.get().agent, model: { provider, id } },
+          agent: saveModel(settings.get(), { provider, id }),
         });
       },
 

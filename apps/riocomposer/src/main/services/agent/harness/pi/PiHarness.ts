@@ -30,17 +30,11 @@ import {
   type NeutralMessage,
   type SessionRef,
 } from "../AgentHarness";
+import { SECTION_PREFIX, sectionTag } from "../systemSections";
 import { type PiMessage, toHarnessEvent, toNeutralMessage } from "./piEvents";
 
-const PROVIDER_ID = "anthropic";
-const SECTION_PREFIX = "view_";
-
-/** The XML tag pi wraps a view's section in, e.g. `view_knowledge_base`. */
-const sectionTag = (id: string) =>
-  `${SECTION_PREFIX}${id
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_|_$/g, "")}`;
+/** The provider Riocomposer's own `agent.endpoint` overrides. */
+const ENDPOINT_PROVIDER = "anthropic";
 
 export type PiHarnessOptions = {
   agentDir: string;
@@ -64,6 +58,9 @@ export type PiHarnessOptions = {
  */
 export class PiHarness implements AgentHarness {
   readonly id = "pi";
+  readonly name = "pi";
+  readonly setupHint =
+    "Log in to a provider with pi, set a provider key such as OPENROUTER_API_KEY in your environment, or set an Anthropic-compatible endpoint under agent.endpoint in Settings.";
   readonly capabilities: HarnessCapabilities = { steer: true };
 
   private session: AgentSession | undefined;
@@ -186,7 +183,7 @@ export class PiHarness implements AgentHarness {
 
   async listModels(): Promise<AgentModel[]> {
     if (!this.modelRuntime) return [];
-    const available = await this.modelRuntime.getAvailable(PROVIDER_ID);
+    const available = await this.modelRuntime.getAvailable();
     return available.map((m) => ({
       provider: m.provider,
       id: m.id,
@@ -327,9 +324,10 @@ export class PiHarness implements AgentHarness {
   }
 
   /**
-   * Riocomposer talks to one Anthropic-compatible endpoint. It is expressed as an
-   * override of pi's built-in anthropic provider; the token is handed over
-   * through the environment so it is never written to disk.
+   * pi's own providers (OpenRouter, OpenAI, …) work with their usual logins
+   * and keys. Riocomposer's optional Anthropic-compatible endpoint is an
+   * override of pi's anthropic provider; its token is handed over through the
+   * environment so it is never written to disk.
    */
   private async createModelRuntime(): Promise<void> {
     const { agentDir, modelAccess } = this.options;
@@ -341,7 +339,7 @@ export class PiHarness implements AgentHarness {
         modelsPath,
         JSON.stringify({
           providers: {
-            [PROVIDER_ID]: {
+            [ENDPOINT_PROVIDER]: {
               baseUrl: credentials.baseUrl,
               apiKey: `$${ENDPOINT_TOKEN_ENV}`,
               authHeader: true,
@@ -365,21 +363,17 @@ export class PiHarness implements AgentHarness {
     const runtime = this.modelRuntime;
     if (!session || !runtime) return;
     const current = session.model;
-    if (
-      current?.provider === PROVIDER_ID &&
-      runtime.hasConfiguredAuth(PROVIDER_ID)
-    )
-      return;
-    const available = await runtime.getAvailable(PROVIDER_ID).catch(() => []);
-    const fallback = available[0];
+    if (current && runtime.hasConfiguredAuth(current.provider)) return;
+    const available = await runtime.getAvailable().catch(() => []);
+    const fallback =
+      available.find((m) => m.provider === ENDPOINT_PROVIDER) ?? available[0];
     if (fallback) await session.setModel(fallback);
   }
 
   private hasUsableModel(): boolean {
     const model = this.session?.model;
     return Boolean(
-      model?.provider === PROVIDER_ID &&
-        this.modelRuntime?.hasConfiguredAuth(PROVIDER_ID),
+      model && this.modelRuntime?.hasConfiguredAuth(model.provider),
     );
   }
 

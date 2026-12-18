@@ -16,7 +16,7 @@ export const BUILTIN_PROMPTS: PromptDefinition[] = [
     description:
       "What the in-app agent knows about Riocomposer and how it acts. Always part of its system prompt.",
     area: "Agent",
-    runtime: "pi",
+    runtime: "in-app",
     placement: "system",
     variables: [
       v("riocomposer_home", "The folder Riocomposer is configured from."),
