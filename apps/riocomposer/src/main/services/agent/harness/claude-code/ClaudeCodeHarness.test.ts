@@ -64,6 +64,7 @@ const fakeSdk = (
         interrupt: vi.fn(async () => undefined),
         setModel: vi.fn(async () => {}),
         supportedModels: async () => [
+          { value: "default", displayName: "Default", description: "" },
           { value: "opus", displayName: "Opus", description: "" },
         ],
         close: vi.fn(),
@@ -129,6 +130,15 @@ describe("ClaudeCodeHarness", () => {
     });
     expect(options.sessionId).toBe(harness.describe().sessionId);
     expect(options.resume).toBeUndefined();
+  });
+
+  it("never offers the default alias, and runs the best model listed", async () => {
+    const { harness, runs } = setup();
+    await harness.start({ kind: "new" });
+    expect((await harness.listModels()).map((m) => m.id)).toEqual(["opus"]);
+    expect(harness.describe().model?.name).toBe("Opus");
+    await harness.send("hi", undefined, "start");
+    expect(runs[0]?.options.model).toBeUndefined();
   });
 
   it("resolves a run when Claude Code finishes, after showing the user's message", async () => {

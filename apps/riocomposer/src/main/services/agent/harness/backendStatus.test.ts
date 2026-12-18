@@ -32,11 +32,11 @@ describe("checkBackends", () => {
     expect(all.pi?.state).toBe("ready");
     expect(all["claude-code"]).toMatchObject({
       state: "ready",
-      summary: "Claude Pro plan",
+      summary: "Logged in · Claude Pro plan",
     });
     expect(all.codex).toMatchObject({
       state: "ready",
-      summary: "Logged in using ChatGPT",
+      summary: "Logged in · ChatGPT",
     });
   });
 

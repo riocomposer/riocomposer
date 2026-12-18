@@ -178,7 +178,7 @@ export class ClaudeCodeHarness implements AgentHarness {
   }
 
   describe(): HarnessSessionInfo {
-    const model = this.model ?? "default";
+    const model = this.model ?? this.models?.[0]?.id ?? "default";
     const known = this.models?.find((m) => m.id === model);
     return {
       sessionId: this.sessionId,
@@ -186,7 +186,7 @@ export class ClaudeCodeHarness implements AgentHarness {
       model: known ?? {
         provider: PROVIDER,
         id: model,
-        name: model === "default" ? "Claude Code's default" : model,
+        name: model === "default" ? "Claude Code" : model,
         backend: this.id,
       },
     };
@@ -209,15 +209,31 @@ export class ClaudeCodeHarness implements AgentHarness {
   }
 
   async listModels(): Promise<AgentModel[]> {
-    if (this.models) return this.models;
-    const query = await this.ensureQuery();
-    const models = await query.supportedModels();
-    this.models = models.map((m) => ({
-      provider: PROVIDER,
-      id: m.value,
-      name: m.displayName,
-      backend: this.id,
-    }));
+    return this.settleModel(await this.ensureQuery());
+  }
+
+  /**
+   * The models this login can run, without the "default" alias, which names
+   * no model. If none is picked, or the one picked is not offered, the best
+   * listed one runs, so the chat always says which model it is.
+   */
+  private async settleModel(query: Query): Promise<AgentModel[]> {
+    if (!this.models) {
+      const models = await query.supportedModels();
+      this.models = models
+        .filter((m) => m.value !== "default")
+        .map((m) => ({
+          provider: PROVIDER,
+          id: m.value,
+          name: m.displayName,
+          backend: this.id,
+        }));
+    }
+    const best = this.models[0];
+    if (best && !this.models.some((m) => m.id === this.model)) {
+      this.model = best.id;
+      await query.setModel(best.id);
+    }
     return this.models;
   }
 
@@ -254,7 +270,7 @@ export class ClaudeCodeHarness implements AgentHarness {
   }
 
   private async push(message: Pending): Promise<void> {
-    await this.ensureQuery();
+    await this.settleModel(await this.ensureQuery());
     const content: NeutralContent[] = [
       ...(message.images ?? []).map((image) => ({
         type: "image" as const,

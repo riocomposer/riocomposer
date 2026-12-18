@@ -58,6 +58,10 @@ export class AgentHost {
     try {
       this.sessionOpened(await this.harness.start(ref));
       await this.applyPendingToolChanges();
+      void this.harness
+        .listModels()
+        .then(() => this.syncState())
+        .catch(() => {});
     } catch (error) {
       this.setState({ status: "error", error: errorMessage(error) });
     }

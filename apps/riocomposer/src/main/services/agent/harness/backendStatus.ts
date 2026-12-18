@@ -15,13 +15,13 @@ export const run: Run = (file, args) =>
       file,
       args,
       { timeout: 10_000, env: process.env },
-      (error, stdout) => {
+      (error, stdout, stderr) => {
         const code = error
           ? typeof error.code === "number"
             ? error.code
             : 127
           : 0;
-        resolve({ code, stdout: String(stdout).trim() });
+        resolve({ code, stdout: String(stdout || stderr).trim() });
       },
     );
   });
@@ -64,6 +64,9 @@ export const bundledClaude = (): string | undefined =>
     `@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}/claude`,
   );
 
+const capitalize = (text: string) =>
+  text.charAt(0).toUpperCase() + text.slice(1);
+
 const info = (id: string) => {
   const backend = AGENT_BACKENDS.find((b) => b.id === id);
   if (!backend) throw new Error(`Unknown backend ${id}`);
@@ -85,7 +88,7 @@ const claudeStatus = async (
     return {
       ...base,
       state: "ready",
-      summary: `Anthropic API key (${key})`,
+      summary: "Logged in · Anthropic API key",
       steps: [],
     };
   }
@@ -114,7 +117,7 @@ const claudeStatus = async (
         ...base,
         state: "ready",
         summary: auth.subscriptionType
-          ? `Claude ${auth.subscriptionType} plan`
+          ? `Logged in · Claude ${capitalize(auth.subscriptionType)} plan`
           : "Logged in",
         steps: [],
       };
@@ -156,11 +159,12 @@ const codexStatus = async (
     };
   }
   const login = await runCommand(file, ["login", "status"]);
+  const how = /using (.+?)\.?$/i.exec(login.stdout)?.[1];
   if (login.code === 0) {
     return {
       ...base,
       state: "ready",
-      summary: login.stdout || "Logged in",
+      summary: how ? `Logged in · ${how}` : "Logged in",
       steps: [],
     };
   }
@@ -185,7 +189,7 @@ export const checkBackends = async (
   {
     ...info("pi"),
     state: "ready",
-    summary: "Any model, any provider",
+    summary: "Ready · any model, any provider",
     steps: [],
   },
   await claudeStatus(settings, env, runCommand),
