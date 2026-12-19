@@ -54,12 +54,31 @@ export type ScriptMarkerView = {
   cue?: Record<string, unknown>;
 };
 
+/** A project's main timeline or one of its compositions (ADR 0033). */
+export type CompositionView = {
+  id: string;
+  /** Its file, relative to the workspace. */
+  path: string;
+  main: boolean;
+  /** A composition's timeline, for drawing the clips that place it; the main one is `ProjectView.timeline` while it is open. */
+  timeline?: Timeline;
+  /** Seconds: the end of its last clip. */
+  duration: number;
+  /** Its beats in time order. */
+  beats: string[];
+  broken: boolean;
+};
+
 export type ProjectView = {
   name: string;
   /** The project's folder and its workspace's, for finding assets. */
   dir: string;
   root: string;
   file?: ProjectFile;
+  /** The composition open in the editor: `timeline`, `clips`, `markers` and undo are its. `"main"` is the main timeline. */
+  composition: string;
+  /** The main timeline first, then the compositions. */
+  compositions: CompositionView[];
   timeline?: Timeline;
   /** The timeline file on disk is broken; `timeline` is the last good one and edits are refused. */
   broken: boolean;
@@ -95,6 +114,8 @@ export type RenderProject = {
   root: string;
   file: ProjectFile;
   timeline: Timeline;
+  /** The compositions clips may place, by id. */
+  compositions: Record<string, Timeline>;
   scriptMarkers: ScriptMarkerView[];
   modules: ModuleCode[];
 };
@@ -113,12 +134,23 @@ export type RioHostMethods = {
     diagnostics: Diagnostic[];
     projects: { name: string; diagnostics: Diagnostic[] }[];
   };
-  project(name?: string): ProjectView;
+  /** The project as the editor shows it: with `composition`, that one instead of the one open. */
+  project(name?: string, composition?: string): ProjectView;
   timelineText(name?: string, at?: number): string;
   modules(name?: string): ModuleView[];
   /** The bundled code of the project's workspace and project modules, for drawing them in the renderer. */
   moduleCode(name?: string): ModuleCode[];
-  apply(name: string | undefined, op: TimelineOp, label: string): ProjectView;
+  /** Applies an operation to a composition, by default the one open in the editor. */
+  apply(
+    name: string | undefined,
+    op: TimelineOp,
+    label: string,
+    composition?: string,
+  ): ProjectView;
+  /** Which composition the editor shows and edits; `"main"` is the main timeline. */
+  openComposition(name: string | undefined, composition: string): ProjectView;
+  /** Creates an empty composition in the project's `timelines/` and opens it. */
+  newComposition(name: string | undefined, composition: string): ProjectView;
   /** Renders the project to an MP4, by default `<project>/renders/<name>.mp4`. */
   exportVideo(
     name?: string,
@@ -131,8 +163,8 @@ export type RioHostMethods = {
     times: number[],
     options?: { path?: string; maxWidth?: number },
   ): SnapshotResult;
-  undo(name?: string): ProjectView;
-  redo(name?: string): ProjectView;
+  undo(name?: string, composition?: string): ProjectView;
+  redo(name?: string, composition?: string): ProjectView;
 };
 
 export const RIO_CHANGED = "changed";

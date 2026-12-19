@@ -12,6 +12,7 @@ import { checkProject, checkWorkspace } from "./check";
 import { formatTimeline } from "./print";
 import { createProject, createWorkspace } from "./scaffold";
 import {
+  createComposition,
   findWorkspaceRoot,
   loadProject,
   loadWorkspace,
@@ -407,7 +408,7 @@ describe("HTML modules", () => {
 describe("saving", () => {
   it("refuses to write a timeline made by a newer Rio", async () => {
     await createProject(root, "p");
-    await setTimeline("p", { format: 4, tracks: [] } as unknown as Timeline);
+    await setTimeline("p", { format: 5, tracks: [] } as unknown as Timeline);
     const project = await loadProject(await loadWorkspace(root, trusted), "p");
     expect(hasErrors(project.diagnostics)).toBe(true);
     await expect(
@@ -420,7 +421,106 @@ describe("saving", () => {
           "utf8",
         ),
       ).format,
-    ).toBe(4);
+    ).toBe(5);
+  });
+});
+
+describe("compositions", () => {
+  const chart: Timeline = {
+    format: 4,
+    markers: [
+      { id: "china", at: 0, beat: true },
+      { id: "india", at: 2, beat: true },
+    ],
+    tracks: [
+      {
+        id: "china",
+        clips: [{ id: "china", module: "rect", start: 0, duration: 4 }],
+      },
+      {
+        id: "india",
+        clips: [
+          {
+            id: "india",
+            module: "rect",
+            start: { at: "marker:india" },
+            duration: 2,
+          },
+        ],
+      },
+    ],
+  };
+  const placing = (clip: object): Timeline => ({
+    format: 4,
+    tracks: [
+      {
+        id: "t",
+        clips: [{ id: "c", module: "chart", start: 0, duration: 10, ...clip }],
+      },
+    ],
+  });
+
+  it("are the other timelines of a project, placed as modules", async () => {
+    await createProject(root, "p");
+    await write("projects/p/timelines/chart.rio.json", chart);
+    await setTimeline("p", placing({ beats: { india: 5 } }));
+    const project = await loadProject(await loadWorkspace(root, trusted), "p");
+    expect([...project.compositions.keys()]).toEqual(["chart"]);
+    expect(project.modules.get("chart")?.source).toBe("composition");
+    expect(checkProject(project).filter((d) => d.severity !== "info")).toEqual(
+      [],
+    );
+  });
+
+  it("report beats that are not there, early and outside the clip", async () => {
+    await createProject(root, "p");
+    await write("projects/p/timelines/chart.rio.json", chart);
+    await setTimeline(
+      "p",
+      placing({ beats: { nope: 1, india: 1, china: 30 } }),
+    );
+    const project = await loadProject(await loadWorkspace(root, trusted), "p");
+    const messages = checkProject(project).map((d) => d.message);
+    expect(messages.some((m) => m.includes('no beat "nope"'))).toBe(true);
+    expect(messages.some((m) => m.includes("before"))).toBe(true);
+    expect(messages.some((m) => m.includes("never happens"))).toBe(true);
+  });
+
+  it("report compositions that place each other", async () => {
+    await createProject(root, "p");
+    const loop = (other: string): Timeline => ({
+      format: 4,
+      tracks: [
+        {
+          id: "t",
+          clips: [{ id: "x", module: other, start: 0, duration: 1 }],
+        },
+      ],
+    });
+    await write("projects/p/timelines/a.rio.json", loop("b"));
+    await write("projects/p/timelines/b.rio.json", loop("a"));
+    const project = await loadProject(await loadWorkspace(root, trusted), "p");
+    const cycles = checkProject(project).filter((d) =>
+      d.message.includes("circle"),
+    );
+    expect(cycles).toHaveLength(1);
+  });
+
+  it("are created empty and saved to their own file", async () => {
+    await createProject(root, "p");
+    const ws = await loadWorkspace(root, trusted);
+    let project = await loadProject(ws, "p");
+    expect(await createComposition(project, "intro")).toBe("intro");
+    await expect(createComposition(project, "main")).rejects.toThrow();
+    project = await loadProject(ws, "p");
+    expect(checkProject(project).filter((d) => d.severity !== "info")).toEqual(
+      [],
+    );
+    await saveTimeline(project, chart, "intro");
+    const saved = JSON.parse(
+      await readFile(join(root, "projects/p/timelines/intro.rio.json"), "utf8"),
+    );
+    expect(saved.markers).toHaveLength(2);
   });
 });
 

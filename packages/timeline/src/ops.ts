@@ -37,6 +37,8 @@ export type TimelineOp =
         transition?: Transition | null;
         /** null or [] removes them. */
         effects?: Effect[] | null;
+        /** When a placed composition reaches each beat; null or {} removes them. */
+        beats?: Record<string, Time> | null;
         trackId?: string;
         index?: number;
       };
@@ -185,7 +187,13 @@ const apply = (timeline: Timeline, op: TimelineOp): OpResult => {
       for (const key of Object.keys(fields)) {
         previous[key] = found.clip[key as keyof Clip] ?? null;
         const value = updated[key];
-        if (value === null || (Array.isArray(value) && value.length === 0))
+        if (
+          value === null ||
+          (Array.isArray(value) && value.length === 0) ||
+          (key === "beats" &&
+            typeof value === "object" &&
+            Object.keys(value as object).length === 0)
+        )
           delete updated[key];
       }
       const moving =

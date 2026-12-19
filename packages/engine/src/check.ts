@@ -1,7 +1,12 @@
 import { existsSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
+import type { ResolvedTimeline, Timeline } from "@riocomposer/timeline";
 import {
+  beatTriggers,
+  type Composition,
+  compositionOf,
   type Diagnostic,
+  earlyBeats,
   FollowSchema,
   isBinding,
   isFollow,
@@ -21,9 +26,31 @@ const firstIssue = (result: z.ZodSafeParseResult<unknown>) =>
 /** Everything wrong with a project: its files, its timeline, and each clip's module and params. */
 export const checkProject = (project: LoadedProject): Diagnostic[] => {
   const diagnostics = [...project.diagnostics];
+  const compositions: Record<string, Composition> = {};
+  for (const c of project.compositions.values())
+    if (c.timeline) compositions[c.id] = compositionOf(c.timeline, c.path);
+
+  for (const c of project.compositions.values()) {
+    if (!c.timeline) continue;
+    const { resolved, diagnostics: found } = validateTimeline(
+      c.timeline,
+      {},
+      c.path,
+    );
+    diagnostics.push(...found);
+    checkTimeline(
+      project,
+      c.timeline,
+      c.path,
+      resolved,
+      compositions,
+      diagnostics,
+    );
+  }
+  checkCycles(project, diagnostics);
+
   const { timeline, timelinePath: file } = project;
   if (!timeline) return diagnostics;
-
   const { resolved, diagnostics: found } = validateTimeline(
     timeline,
     project.scriptMarkers,
@@ -32,7 +59,50 @@ export const checkProject = (project: LoadedProject): Diagnostic[] => {
   );
   project.resolved = resolved;
   diagnostics.push(...found);
+  checkTimeline(project, timeline, file, resolved, compositions, diagnostics);
+  return diagnostics;
+};
 
+/** A composition that places itself, directly or through others, is never drawn there. */
+const checkCycles = (project: LoadedProject, diagnostics: Diagnostic[]) => {
+  const uses = new Map<string, string[]>();
+  for (const c of project.compositions.values())
+    uses.set(
+      c.id,
+      (c.timeline?.tracks ?? []).flatMap((t) =>
+        t.clips
+          .map((clip) => clip.module)
+          .filter((m) => project.compositions.has(m)),
+      ),
+    );
+  const reported = new Set<string>();
+  const visit = (id: string, path: string[]) => {
+    if (path.includes(id)) {
+      const cycle = [...path.slice(path.indexOf(id)), id];
+      const key = [...cycle.slice(0, -1)].sort().join(",");
+      if (reported.has(key)) return;
+      reported.add(key);
+      diagnostics.push({
+        severity: "error",
+        file: project.compositions.get(id)?.path,
+        message: `These compositions place each other in a circle: ${cycle.join(" → ")}. A composition cannot contain itself.`,
+      });
+      return;
+    }
+    for (const next of uses.get(id) ?? []) visit(next, [...path, id]);
+  };
+  for (const id of uses.keys()) visit(id, []);
+};
+
+/** Each clip's module and params, the beats of clips placing compositions, and cues nothing follows. */
+const checkTimeline = (
+  project: LoadedProject,
+  timeline: Timeline,
+  file: string | undefined,
+  resolved: ResolvedTimeline,
+  compositions: Record<string, Composition>,
+  diagnostics: Diagnostic[],
+) => {
   const skipped = project.workspace.modulesSkipped;
   const report = (
     path: string,
@@ -146,6 +216,55 @@ export const checkProject = (project: LoadedProject): Diagnostic[] => {
     }
   };
 
+  const checkBeats = (
+    clip: Timeline["tracks"][number]["clips"][number],
+    path: string,
+  ) => {
+    const composition = compositions[clip.module];
+    if (!clip.beats) return;
+    if (!composition) {
+      if (project.compositions.has(clip.module)) return;
+      report(
+        `${path}.beats`,
+        `Only a clip placing a composition has beats; "${clip.module}" is not a composition.`,
+      );
+      return;
+    }
+    const known = composition.beats.map((b) => b.id);
+    for (const id of Object.keys(clip.beats)) {
+      if (!known.includes(id))
+        report(
+          `${path}.beats.${id}`,
+          `"${clip.module}" has no beat "${id}". Its beats: ${known.join(", ") || 'none (mark a marker in it with "beat": true)'}.`,
+        );
+    }
+    const span = resolved.clips.get(clip.id);
+    if (!span) return;
+    const { triggers, unresolved } = beatTriggers(clip, span.start, resolved);
+    for (const id of unresolved)
+      report(
+        `${path}.beats.${id}`,
+        `This beat's time cannot be resolved (${JSON.stringify(clip.beats[id])}), so "${clip.module}" plays through it.`,
+      );
+    for (const { id, cut } of earlyBeats(composition.beats, triggers))
+      report(
+        `${path}.beats.${id}`,
+        `Beat "${id}" comes ${cut.toFixed(2)} s before "${clip.module}" reaches it, so the end of what leads up to it is cut.`,
+        "warning",
+      );
+    for (const [id, at] of Object.entries(triggers))
+      if (
+        at !== undefined &&
+        known.includes(id) &&
+        (at < 0 || at >= clip.duration)
+      )
+        report(
+          `${path}.beats.${id}`,
+          `Beat "${id}" is at ${at.toFixed(2)} s into the clip, outside it (0 to ${clip.duration} s), so it never happens.`,
+          "warning",
+        );
+  };
+
   timeline.tracks.forEach((track, ti) => {
     track.clips.forEach((clip, ci) => {
       const path = `tracks[${ti}].clips[${ci}]`;
@@ -175,6 +294,7 @@ export const checkProject = (project: LoadedProject): Diagnostic[] => {
           `${path}.transition.params`,
         );
       }
+      checkBeats(clip, path);
     });
   });
   if (!skipped) {
@@ -197,7 +317,6 @@ export const checkProject = (project: LoadedProject): Diagnostic[] => {
       });
     }
   }
-  return diagnostics;
 };
 
 export type WorkspaceCheck = {

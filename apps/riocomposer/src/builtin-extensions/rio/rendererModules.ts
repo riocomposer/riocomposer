@@ -1,8 +1,13 @@
 import type { UiContext } from "@riocomposer/sdk";
-import { BUILTIN_MODULES, type ModuleDefinition } from "@riocomposer/timeline";
-import { useEffect, useState } from "react";
+import {
+  BUILTIN_MODULES,
+  type ModuleDefinition,
+  TRANSFORM_PARAMS,
+  z,
+} from "@riocomposer/timeline";
+import { useEffect, useMemo, useState } from "react";
 import { loadModule, moduleVersion, pictureLoader } from "./moduleLoading";
-import type { ModuleCode } from "./protocol";
+import type { ModuleCode, ProjectView } from "./protocol";
 
 const loaded = new Map<string, { version: string; def: ModuleDefinition }>();
 
@@ -13,8 +18,47 @@ export type ProjectModules = {
   version: string;
 };
 
-/** The modules a project's clips can draw with: the built-ins plus the workspace's and project's own. */
+const compositionDefs = new Map<string, ModuleDefinition>();
+
+/** What a composition is as a module (ADR 0033): drawn from its timeline, placed with the transform params. */
+const compositionDef = (id: string): ModuleDefinition => {
+  let def = compositionDefs.get(id);
+  if (!def) {
+    def = {
+      kind: "visual",
+      title: `Composition ${id}`,
+      description: `The composition "${id}" (timelines/${id}.rio.json), drawn as one clip. Its beats say when it moves on.`,
+      params: z.object(TRANSFORM_PARAMS),
+    };
+    compositionDefs.set(id, def);
+  }
+  return def;
+};
+
+/** The modules a project's clips can draw with: the built-ins, the workspace's and project's own, and its compositions. */
 export const useProjectModules = (
+  ctx: UiContext,
+  project: string | undefined,
+  view: ProjectView | undefined,
+): ProjectModules => {
+  const own = useOwnModules(ctx, project, view);
+  const ids = (view?.compositions ?? [])
+    .filter((c) => !c.main)
+    .map((c) => c.id)
+    .join("|");
+  return useMemo(() => {
+    if (!ids) return own;
+    const compositions = new Set(ids.split("|"));
+    return {
+      lookup: (id) =>
+        compositions.has(id) ? compositionDef(id) : own.lookup(id),
+      ids: [...new Set([...own.ids, ...compositions])],
+      version: `${own.version}#${ids}`,
+    };
+  }, [own, ids]);
+};
+
+const useOwnModules = (
   ctx: UiContext,
   project: string | undefined,
   _revision: unknown,

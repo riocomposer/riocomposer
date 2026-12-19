@@ -1,6 +1,16 @@
 export { z } from "zod";
 export { BUILTIN_MODULES } from "./builtinModules";
 export {
+  type Beat,
+  type BeatTriggers,
+  beatTriggers,
+  type Composition,
+  compositionOf,
+  compositionTime,
+  earlyBeats,
+  placedDuration,
+} from "./composition";
+export {
   type Diagnostic,
   formatDiagnostic,
   formatPath,

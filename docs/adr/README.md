@@ -36,3 +36,4 @@ One file per decision, numbered, never rewritten. A changed decision gets a new 
 | [0030](0030-one-command-router.md) | One command definition, one router in the main process, every surface an adapter | Proposed |
 | [0031](0031-agent-backends.md) | The chat runs on one of three agent backends; the UI knows none of them | Proposed |
 | [0032](0032-workspace-file-tools.md) | Agents can edit the active workspace through shared file tools | Accepted |
+| [0033](0033-compositions-and-beats.md) | Compositions are modules built in the editor; beats let the placing clip say when | Proposed |

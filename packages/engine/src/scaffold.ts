@@ -21,6 +21,7 @@ This folder is a Rio workspace: projects share the modules, assets and skills he
 
 - \`projects/<name>/project.rio.json\` — size, fps, and which timeline and script the project uses.
 - \`projects/<name>/timelines/main.rio.json\` — tracks of clips. Each clip has a \`module\`, a \`start\`, a \`duration\` (seconds) and \`params\`. The first track is drawn at the back.
+- \`projects/<name>/timelines/<id>.rio.json\` — compositions: timelines built once and placed as one clip with \`"module": "<id>"\` (a chart, a title card, a scene). A marker with \`"beat": true\` in one is a beat: placed, the composition plays up to the beat, holds, and goes on when the placing clip's \`"beats"\` says: \`"beats": { "india": { "at": "marker:india" } }\` (seconds from the clip's start, or an anchor, usually a script word). Anchor what happens after a beat to its marker. Beats with no time are played through.
 - \`projects/<name>/script.md\` — the narration. Put a marker right after a word: \`one of them is Brazil{#brazil}.\` Anchor anything to it with \`{ "at": "marker:brazil", "offset": -0.4 }\`, and it stays on that word when the script is rewritten.
 - A time is seconds, or an anchor: \`marker:<id>\`, \`clip:<id>.start\`, \`clip:<id>.end\`, with an optional \`offset\`.
 - A param is a value, \`{ "keyframes": [{ "t": 0, "value": 0 }, { "t": 1, "value": 100, "ease": "inOut" }] }\` (t is seconds from the clip's start, or an anchor) or \`{ "bind": "clip.progress", "map": { "to": [0, 100] } }\`.

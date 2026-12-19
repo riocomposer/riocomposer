@@ -133,6 +133,12 @@ export const ClipSchema = z
     transition: TransitionSchema.optional().describe(
       "How this clip arrives over the clip before it on the same track.",
     ),
+    beats: z
+      .record(z.string(), TimeSchema)
+      .optional()
+      .describe(
+        "When the composition this clip places reaches each of its beats, by beat id: seconds from the clip's start, or an anchor (often a script marker). The composition holds at a beat until then. Beats not listed are played straight through.",
+      ),
   })
   .strict();
 
@@ -160,6 +166,12 @@ export const MarkerSchema = z
     at: TimeSchema,
     note: z.string().optional(),
     cue: CueSchema.optional(),
+    beat: z
+      .boolean()
+      .optional()
+      .describe(
+        "In a composition: a moment the clip placing it can trigger. The composition holds here until the clip's `beats` says to go on.",
+      ),
   })
   .strict();
 

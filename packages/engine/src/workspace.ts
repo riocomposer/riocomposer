@@ -1,7 +1,10 @@
 import { readdir, readFile, stat, writeFile } from "node:fs/promises";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import {
+  type Composition,
+  CURRENT_FORMAT,
   type Cue,
+  compositionOf,
   type Diagnostic,
   type ParsedScript,
   type ProjectFile,
@@ -14,7 +17,12 @@ import {
   type Timeline,
   type WorkspaceFile,
 } from "@riocomposer/timeline";
-import { builtinModules, loadModuleDir, type ModuleInfo } from "./modules";
+import {
+  builtinModules,
+  compositionModule,
+  loadModuleDir,
+  type ModuleInfo,
+} from "./modules";
 
 export const WORKSPACE_FILE = "rio.workspace.json";
 export const PROJECT_FILE = "project.rio.json";
@@ -35,6 +43,22 @@ export type LoadedWorkspace = {
   options: LoadOptions;
 };
 
+/** The id the editor and the commands use for a project's main timeline (ADR 0033). */
+export const MAIN = "main";
+
+const COMPOSITION_FILE = /\.rio\.json$/;
+const COMPOSITION_ID = /^[A-Za-z0-9_-]+$/;
+
+/** A composition: a timeline in the project's `timelines/` other than the main one, placed by clips as a module. */
+export type LoadedComposition = {
+  id: string;
+  /** Its file, relative to the workspace. */
+  path: string;
+  timeline?: Timeline;
+  /** Made by a newer Rio: read it, never write it. */
+  newer: boolean;
+};
+
 export type LoadedProject = {
   workspace: LoadedWorkspace;
   name: string;
@@ -52,6 +76,8 @@ export type LoadedProject = {
   /** Cues written on script markers (`Brazil{focus=BR}`), by marker id. */
   scriptCues: Record<string, Cue>;
   modules: Map<string, ModuleInfo>;
+  /** The project's compositions by id, in name order; the main timeline is not one. */
+  compositions: Map<string, LoadedComposition>;
   diagnostics: Diagnostic[];
   resolved?: ResolvedTimeline;
 };
@@ -141,6 +167,7 @@ export const loadProject = async (
     scriptMarkers: {},
     scriptCues: {},
     modules: new Map(workspace.modules),
+    compositions: new Map(),
     diagnostics,
   };
 
@@ -181,6 +208,8 @@ export const loadProject = async (
     project.timeline = t.value;
     project.timelineNewer = t.newer;
   }
+
+  await loadCompositions(project, timelinePath);
 
   if (project.file.script) {
     const scriptPath = join(dir, project.file.script);
@@ -236,11 +265,125 @@ export const loadProject = async (
   return project;
 };
 
-/** Writes the project's timeline back to its file. Refuses one made by a newer Rio. */
+/** Reads the compositions in the project's `timelines/` folder and offers each as a module. */
+const loadCompositions = async (
+  project: LoadedProject,
+  mainPath: string,
+): Promise<void> => {
+  const { root } = project.workspace;
+  const dir = join(project.dir, "timelines");
+  const names = (await readdir(dir).catch(() => [] as string[]))
+    .filter((n) => COMPOSITION_FILE.test(n))
+    .sort();
+  for (const name of names) {
+    const path = join(dir, name);
+    if (resolve(path) === resolve(mainPath)) continue;
+    const id = name.replace(COMPOSITION_FILE, "");
+    const file = relative(root, path);
+    if (!COMPOSITION_ID.test(id) || id === MAIN) {
+      project.diagnostics.push({
+        severity: "error",
+        file,
+        message: `"${id}" cannot be a composition's name: use letters, digits, - and _${id === MAIN ? ', and not "main", which is the main timeline' : ""}.`,
+      });
+      continue;
+    }
+    const text = await readText(path);
+    const parsed =
+      text === undefined ? undefined : parseFile("timeline", text, file);
+    project.diagnostics.push(...(parsed?.diagnostics ?? []));
+    project.compositions.set(id, {
+      id,
+      path: file,
+      timeline: parsed?.value,
+      newer: parsed?.newer ?? false,
+    });
+    const shadowed = project.modules.get(id);
+    if (shadowed)
+      project.diagnostics.push({
+        severity: "error",
+        file,
+        message: `The composition "${id}" has the same name as the ${shadowed.source} module "${id}" (${shadowed.file ?? "built in"}); clips placing "${id}" get the composition. Rename one.`,
+      });
+    project.modules.set(id, compositionModule(id, file));
+  }
+};
+
+/** The project's compositions, resolved, for evaluating timelines that place them. */
+export const compositionsOf = (
+  project: LoadedProject,
+): Record<string, Composition> =>
+  Object.fromEntries(
+    [...project.compositions.values()].flatMap((c) =>
+      c.timeline ? [[c.id, compositionOf(c.timeline, c.path)]] : [],
+    ),
+  );
+
+/** The id of a composition from its file name, checked: the name a new composition must have. */
+export const compositionId = (name: string): string => {
+  const id = basename(name).replace(COMPOSITION_FILE, "");
+  if (!COMPOSITION_ID.test(id) || id === MAIN)
+    throw new Error(
+      `"${name}" cannot be a composition's name: use letters, digits, - and _, and not "main".`,
+    );
+  return id;
+};
+
+/** Creates an empty composition in the project's `timelines/` folder; returns its id. */
+export const createComposition = async (
+  project: LoadedProject,
+  name: string,
+): Promise<string> => {
+  const id = compositionId(name);
+  if (
+    project.compositions.has(id) ||
+    project.modules.get(id)?.source === "composition"
+  )
+    throw new Error(`The composition "${id}" already exists.`);
+  const dir = join(project.dir, "timelines");
+  const path = join(dir, `${id}.rio.json`);
+  if (await exists(path))
+    throw new Error(
+      `${relative(project.workspace.root, path)} already exists.`,
+    );
+  const timeline: Timeline = {
+    $schema: relative(
+      dir,
+      join(project.workspace.root, ".rio", "schemas", "timeline.schema.json"),
+    )
+      .split("\\")
+      .join("/"),
+    format: CURRENT_FORMAT.timeline,
+    markers: [],
+    tracks: [{ id: "track-1", clips: [] }],
+  };
+  await writeFile(path, `${JSON.stringify(timeline, null, 2)}\n`, {
+    flag: "wx",
+  });
+  return id;
+};
+
+/** Writes the project's timeline (or, given an id, one of its compositions) back to its file. Refuses one made by a newer Rio. */
 export const saveTimeline = async (
   project: LoadedProject,
   timeline: Timeline,
+  id: string = MAIN,
 ): Promise<void> => {
+  if (id !== MAIN) {
+    const composition = project.compositions.get(id);
+    if (!composition)
+      throw new Error(`Project "${project.name}" has no composition "${id}".`);
+    if (composition.newer)
+      throw new Error(
+        `${composition.path} was made by a newer Rio; update Rio to edit it.`,
+      );
+    await writeFile(
+      join(project.workspace.root, composition.path),
+      `${JSON.stringify(timeline, null, 2)}\n`,
+    );
+    composition.timeline = timeline;
+    return;
+  }
   if (project.timelineNewer)
     throw new Error(
       `${project.timelinePath} was made by a newer Rio; update Rio to edit it.`,

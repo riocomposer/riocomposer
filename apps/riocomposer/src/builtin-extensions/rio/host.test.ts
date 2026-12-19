@@ -162,3 +162,71 @@ it("pages long files, edits exact text and protects newer changes from undo", as
   await expect(host.applyFiles(undo)).rejects.toThrow("Conflict");
   expect(await readFile(join(root, path), "utf8")).toBe("newer");
 });
+
+describe("compositions", () => {
+  const chartPath = () => join(root, "projects/demo/timelines/chart.rio.json");
+
+  it("are created, opened, edited and undone apart from the main timeline", async () => {
+    let view = await host.methods.newComposition(undefined, "chart");
+    expect(view.composition).toBe("chart");
+    expect(view.compositions.map((c) => c.id)).toEqual(["main", "chart"]);
+    view = await host.methods.apply(
+      undefined,
+      {
+        op: "insertClip",
+        trackId: "track-1",
+        clip: { id: "bar", module: "rect", start: 0, duration: 3 },
+      },
+      "Add bar",
+    );
+    expect(view.clips.bar?.end).toBe(3);
+    expect(view.compositions.find((c) => c.id === "chart")?.duration).toBe(3);
+    view = await host.methods.apply(
+      undefined,
+      { op: "setMarker", marker: { id: "go", at: 1, beat: true } },
+      "Add beat",
+    );
+    expect(view.compositions.find((c) => c.id === "chart")?.beats).toEqual([
+      "go",
+    ]);
+
+    view = await host.methods.apply(
+      undefined,
+      {
+        op: "insertClip",
+        trackId: "titles",
+        clip: {
+          id: "chart",
+          module: "chart",
+          start: 4,
+          duration: 6,
+          beats: { go: 3 },
+        },
+      },
+      "Place chart",
+      "main",
+    );
+    expect(view.composition).toBe("main");
+    expect(view.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    expect((await onDisk()).tracks[1].clips[1].module).toBe("chart");
+
+    await host.methods.undo(undefined, "chart");
+    const chart = JSON.parse(await readFile(chartPath(), "utf8"));
+    expect(chart.markers).toEqual([]);
+    expect((await onDisk()).tracks[1].clips[1].module).toBe("chart");
+
+    view = await host.methods.openComposition(undefined, "main");
+    expect(view.composition).toBe("main");
+    expect(view.canUndo).toBe(true);
+  });
+
+  it("draws the main timeline with its compositions when rendering", async () => {
+    await host.methods.newComposition(undefined, "chart");
+    const project = await (
+      host as unknown as {
+        renderable: (name?: string) => Promise<{ compositions: object }>;
+      }
+    ).renderable();
+    expect(Object.keys(project.compositions)).toEqual(["chart"]);
+  });
+});

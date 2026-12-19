@@ -10,7 +10,7 @@ describe("format 2", () => {
       "timeline",
       JSON.stringify({ format: 1, tracks: [] }),
     );
-    expect(result.value?.format).toBe(3);
+    expect(result.value?.format).toBe(4);
     expect(result.upgradedFrom).toBe(1);
   });
 });

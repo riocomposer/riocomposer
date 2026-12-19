@@ -7,13 +7,20 @@ import {
   isKeyframes,
   type Keyframe,
   type ModuleDefinition,
+  type Time,
   z,
 } from "@riocomposer/timeline";
-import { SchemaForm, SchemaFormBody, useSchemaForm } from "@riocomposer/ui";
+import {
+  Button,
+  ButtonBar,
+  SchemaForm,
+  SchemaFormBody,
+  useSchemaForm,
+} from "@riocomposer/ui";
 import { useMemo } from "react";
 import { editorState, useEditorState } from "./editorState";
 import { ProjectInfo } from "./ProjectInfo";
-import type { ProjectView } from "./protocol";
+import type { CompositionView, ProjectView } from "./protocol";
 import { useProjectModules } from "./rendererModules";
 import { evaluateAt } from "./resolveProject";
 import { useRio } from "./useRio";
@@ -116,6 +123,113 @@ const withKeyframe = (
   );
 };
 
+const beatText = (t: Time | undefined) =>
+  t === undefined
+    ? ""
+    : typeof t === "number"
+      ? String(t)
+      : `${t.at}${t.offset ? ` ${t.offset > 0 ? "+" : "-"} ${Math.abs(t.offset)}` : ""}`;
+
+/** A beat's time as typed: seconds from the clip's start, or a marker (with an offset), or nothing. */
+const parseBeat = (
+  text: string,
+  markers: Record<string, number>,
+): Time | undefined => {
+  const value = text.trim();
+  if (!value) return undefined;
+  if (/^-?\d+(\.\d+)?$/.test(value)) return Number(value);
+  const match =
+    /^(?:marker:)?([A-Za-z0-9_-]+)\s*(?:([+-])\s*(\d+(?:\.\d+)?))?$/.exec(
+      value,
+    );
+  if (!match?.[1] || !(match[1] in markers))
+    throw new Error(
+      `Type seconds from the clip's start, or a marker: ${Object.keys(markers).join(", ") || "there are none yet"} (e.g. "${Object.keys(markers)[0] ?? "india"} - 0.2").`,
+    );
+  const offset = match[3] ? Number(match[3]) * (match[2] === "-" ? -1 : 1) : 0;
+  return {
+    at: `marker:${match[1]}`,
+    ...(offset ? { offset } : {}),
+  };
+};
+
+type BeatsFormProps = {
+  project: ProjectView;
+  clip: Clip;
+  composition: CompositionView;
+  run: (command: string, args?: unknown) => Promise<unknown>;
+};
+
+/** When a placed composition reaches each of its beats (ADR 0033). */
+const BeatsForm = ({ project, clip, composition, run }: BeatsFormProps) => {
+  const form = useSchemaForm({
+    schema: schema.object(
+      Object.fromEntries(
+        composition.beats.map((beat) => [
+          beat,
+          schema
+            .string()
+            .withMetadata({
+              label: beat,
+              description:
+                "Seconds from the clip's start, or a marker (a script word or a timeline marker) with an optional + or - seconds. Empty: it plays through.",
+            })
+            .optional() as unknown as BaseSchema<unknown>,
+        ]),
+      ),
+    ),
+    mode: "patch",
+    initialValues: Object.fromEntries(
+      composition.beats.map((beat) => [beat, beatText(clip.beats?.[beat])]),
+    ),
+    onSubmit: () => undefined,
+    onPatch: async (name, value) => {
+      const time = parseBeat(String(value ?? ""), project.markers);
+      const beats: Record<string, Time> = { ...(clip.beats ?? {}) };
+      if (time === undefined) delete beats[name];
+      else beats[name] = time;
+      await run("timeline.updateClip", {
+        project: project.name,
+        clipId: clip.id,
+        changes: { beats: Object.keys(beats).length ? beats : null },
+      });
+    },
+  });
+  return (
+    <section>
+      <h3 className="mb-1 text-muted-foreground text-xs uppercase">Beats</h3>
+      {composition.beats.length === 0 ? (
+        <p className="text-muted-foreground text-xs">
+          "{composition.id}" has no beats, so it plays straight through. Open it
+          and double-click a marker to make it a beat.
+        </p>
+      ) : (
+        <>
+          <p className="mb-2 text-muted-foreground text-xs">
+            It plays until a beat, holds there, and goes on at the time given
+            here.
+          </p>
+          <SchemaForm form={form}>
+            <SchemaFormBody form={form} />
+          </SchemaForm>
+        </>
+      )}
+      <ButtonBar alignment="left">
+        <Button
+          onClick={() =>
+            void run("rio.openComposition", {
+              project: project.name,
+              composition: composition.id,
+            })
+          }
+        >
+          Edit {composition.id}
+        </Button>
+      </ButtonBar>
+    </section>
+  );
+};
+
 type ClipFormsProps = {
   project: ProjectView;
   clip: Clip;
@@ -139,6 +253,9 @@ const ClipForms = ({
   const span = project.clips[clip.id];
   const fps = project.file?.fps ?? 30;
   const raw = clip.params ?? {};
+  const composition = project.compositions.find(
+    (c) => !c.main && c.id === clip.module,
+  );
   const keyframed = new Set(
     Object.keys(raw).filter((k) => isKeyframes(raw[k])),
   );
@@ -276,6 +393,14 @@ const ClipForms = ({
             <SchemaFormBody form={transition} />
           </SchemaForm>
         </section>
+      )}
+      {composition && (
+        <BeatsForm
+          project={project}
+          clip={clip}
+          composition={composition}
+          run={run}
+        />
       )}
       <section>
         <h3 className="mb-1 text-muted-foreground text-xs uppercase">Params</h3>

@@ -30,6 +30,11 @@ export const scriptMarkersOf = (project: LoadedProject): ScriptMarkerView[] =>
 export const renderProjectOf = (
   project: LoadedProject,
   timeline: Timeline | undefined = project.timeline,
+  compositions: Record<string, Timeline> = Object.fromEntries(
+    [...project.compositions.values()].flatMap((c) =>
+      c.timeline ? [[c.id, c.timeline]] : [],
+    ),
+  ),
 ): RenderProject => {
   if (!project.file || !timeline)
     throw new Error(
@@ -41,6 +46,7 @@ export const renderProjectOf = (
     root: project.workspace.root,
     file: project.file,
     timeline,
+    compositions,
     scriptMarkers: scriptMarkersOf(project),
     modules: moduleCodesOf(project),
   };

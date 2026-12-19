@@ -4,6 +4,7 @@ import { dirname, extname, join, resolve, sep } from "node:path";
 import {
   checkProject,
   checkWorkspace,
+  createComposition,
   createProject,
   createWorkspace,
   findWorkspaceRoot,
@@ -12,6 +13,7 @@ import {
   type LoadedWorkspace,
   loadProject,
   loadWorkspace,
+  MAIN,
   saveTimeline,
   writeSchemas,
 } from "@riocomposer/engine";
@@ -21,6 +23,7 @@ import {
   type HostContext,
 } from "@riocomposer/sdk/host";
 import {
+  compositionOf,
   type Diagnostic,
   History,
   type Timeline,
@@ -29,6 +32,7 @@ import {
 } from "@riocomposer/timeline";
 import { rioHostCommands } from "./hostCommands";
 import {
+  type CompositionView,
   type ExportStatus,
   type ModuleView,
   type ProjectView,
@@ -44,15 +48,41 @@ import {
 } from "./renderJob";
 import { WorkspaceFiles } from "./WorkspaceFiles";
 
-type ProjectState = {
-  project: LoadedProject;
-  diagnostics: Diagnostic[];
+/** One timeline file of a project: the main one or a composition (ADR 0033). Each has its own undo. */
+type FileState = {
   history: History;
   /** The last timeline that parsed: kept while the file on disk is broken. */
   timeline?: Timeline;
   broken: boolean;
   /** What Rio itself last wrote, so its own writes are not mistaken for outside edits. */
   written?: string;
+};
+
+type ProjectState = {
+  project: LoadedProject;
+  diagnostics: Diagnostic[];
+  /** By composition id; the main timeline is `MAIN`. */
+  files: Map<string, FileState>;
+  /** The composition the editor shows and edits by default. */
+  open: string;
+};
+
+const pathOf = (project: LoadedProject, id: string) =>
+  id === MAIN ? project.timelinePath : project.compositions.get(id)?.path;
+
+const timelineOf = (project: LoadedProject, id: string) =>
+  id === MAIN ? project.timeline : project.compositions.get(id)?.timeline;
+
+const setTimelineOf = (
+  project: LoadedProject,
+  id: string,
+  timeline: Timeline,
+) => {
+  if (id === MAIN) project.timeline = timeline;
+  else {
+    const composition = project.compositions.get(id);
+    if (composition) composition.timeline = timeline;
+  }
 };
 
 const expandHome = (path: string) =>
@@ -221,27 +251,36 @@ export class RioHost {
     const state: ProjectState = previous ?? {
       project,
       diagnostics,
-      history: new History(),
-      broken: false,
+      files: new Map(),
+      open: MAIN,
     };
     state.project = project;
     state.diagnostics = diagnostics;
-    if (project.timeline) {
-      state.timeline = project.timeline;
-      state.broken = false;
-    } else {
-      state.broken = state.timeline !== undefined;
-      if (state.broken && state.timeline) {
-        project.timeline = state.timeline;
-        state.diagnostics = [
-          ...diagnostics,
-          {
-            severity: "warning",
-            file: project.timelinePath,
-            message:
-              "The file on disk is broken; Rio shows its last good version and will not edit it until it is fixed.",
-          },
-        ];
+    const ids = [MAIN, ...project.compositions.keys()];
+    for (const id of [...state.files.keys()])
+      if (!ids.includes(id)) state.files.delete(id);
+    if (!ids.includes(state.open)) state.open = MAIN;
+    for (const id of ids) {
+      const file = state.files.get(id) ?? {
+        history: new History(),
+        broken: false,
+      };
+      state.files.set(id, file);
+      const timeline = timelineOf(project, id);
+      if (timeline) {
+        file.timeline = timeline;
+        file.broken = false;
+        continue;
+      }
+      file.broken = file.timeline !== undefined;
+      if (file.broken && file.timeline) {
+        setTimelineOf(project, id, file.timeline);
+        state.diagnostics.push({
+          severity: "warning",
+          file: pathOf(project, id),
+          message:
+            "The file on disk is broken; Rio shows its last good version and will not edit it until it is fixed.",
+        });
       }
     }
     return state;
@@ -261,17 +300,34 @@ export class RioHost {
     const existing = this.projects.get(target);
     if (existing) return existing;
     const state = await this.load(target);
-    state.written = await this.readTimeline(state);
+    for (const [id, file] of state.files)
+      file.written = await this.readTimeline(state, id);
     this.projects.set(target, state);
     return state;
   }
 
-  private async readTimeline(state: ProjectState): Promise<string | undefined> {
-    if (!state.project.timelinePath) return undefined;
-    return readFile(
-      join(this.workspace().root, state.project.timelinePath),
-      "utf8",
-    ).catch(() => undefined);
+  private async readTimeline(
+    state: ProjectState,
+    id: string,
+  ): Promise<string | undefined> {
+    const path = pathOf(state.project, id);
+    if (!path) return undefined;
+    return readFile(join(this.workspace().root, path), "utf8").catch(
+      () => undefined,
+    );
+  }
+
+  /** A composition of the project, or the one open in the editor. */
+  private file(
+    state: ProjectState,
+    composition = state.open,
+  ): { id: string; file: FileState } {
+    const file = state.files.get(composition);
+    if (!file)
+      throw new Error(
+        `Project "${state.project.name}" has no composition "${composition}". Compositions: ${[...state.files.keys()].join(", ")}.`,
+      );
+    return { id: composition, file };
   }
 
   /** Files changed on disk (an editor, the agent, git): reload, and make outside edits undoable. */
@@ -284,19 +340,24 @@ export class RioHost {
         this.projects.delete(name);
         continue;
       }
-      const before = state.timeline;
-      const text = await this.readTimeline(state);
+      const before = new Map(
+        [...state.files].map(([id, file]) => [id, file.timeline]),
+      );
       await this.load(name, state);
-      if (
-        text !== state.written &&
-        before &&
-        state.timeline &&
-        !state.broken &&
-        JSON.stringify(before) !== JSON.stringify(state.timeline)
-      ) {
-        state.history.recordReplace(before, state.timeline, "Edit outside Rio");
+      for (const [id, file] of state.files) {
+        const text = await this.readTimeline(state, id);
+        const was = before.get(id);
+        if (
+          text !== file.written &&
+          was &&
+          file.timeline &&
+          !file.broken &&
+          JSON.stringify(was) !== JSON.stringify(file.timeline)
+        ) {
+          file.history.recordReplace(was, file.timeline, "Edit outside Rio");
+        }
+        if (!file.broken) file.written = text;
       }
-      if (!state.broken) state.written = text;
     }
     if (this.selected && !this.ws.projects.includes(this.selected))
       this.selected = this.ws.projects[0];
@@ -305,29 +366,43 @@ export class RioHost {
     return result;
   }
 
-  private async write(state: ProjectState, timeline: Timeline): Promise<void> {
-    if (state.broken) {
+  private async write(
+    state: ProjectState,
+    id: string,
+    timeline: Timeline,
+  ): Promise<void> {
+    const { file } = this.file(state, id);
+    const path = pathOf(state.project, id);
+    if (file.broken) {
       throw new Error(
-        `${state.project.timelinePath} is broken on disk (${state.project.diagnostics.find((d) => d.severity === "error")?.message ?? "invalid"}). Fix the file first; Rio will not overwrite it.`,
+        `${path} is broken on disk (${state.project.diagnostics.find((d) => d.severity === "error" && d.file === path)?.message ?? "invalid"}). Fix the file first; Rio will not overwrite it.`,
       );
     }
-    await saveTimeline(state.project, timeline);
-    state.written = `${JSON.stringify(timeline, null, 2)}\n`;
+    await saveTimeline(state.project, timeline, id);
+    file.written = `${JSON.stringify(timeline, null, 2)}\n`;
     await this.load(state.project.name, state);
     await this.summarize();
     this.changed();
   }
 
-  private view(state: ProjectState): ProjectView {
+  private view(state: ProjectState, composition?: string): ProjectView {
     const { project } = state;
-    const resolved = project.resolved;
+    const { id: open, file } = this.file(state, composition);
+    const main = open === MAIN;
+    const resolved = main
+      ? project.resolved
+      : file.timeline
+        ? compositionOf(file.timeline, pathOf(project, open)).resolved
+        : undefined;
     return {
       name: project.name,
       dir: project.dir,
       root: this.workspace().root,
       file: project.file,
-      timeline: state.timeline,
-      broken: state.broken,
+      composition: open,
+      compositions: this.compositionViews(state),
+      timeline: file.timeline,
+      broken: file.broken,
       clips: Object.fromEntries(
         [...(resolved?.clips ?? new Map()).entries()].map(([id, span]) => [
           id,
@@ -335,12 +410,41 @@ export class RioHost {
         ]),
       ),
       markers: resolved?.markers ?? {},
-      scriptMarkers: scriptMarkersOf(project),
+      scriptMarkers: main ? scriptMarkersOf(project) : [],
       duration: resolved ? timelineDuration(resolved) : 0,
       diagnostics: state.diagnostics,
-      canUndo: state.history.canUndo,
-      canRedo: state.history.canRedo,
+      canUndo: file.history.canUndo,
+      canRedo: file.history.canRedo,
     };
+  }
+
+  /** The main timeline, then every composition: what the Compositions widget lists and nested clips draw. */
+  private compositionViews(state: ProjectState): CompositionView[] {
+    const { project } = state;
+    return [...state.files].map(([id, file]) => {
+      const path = pathOf(project, id) ?? "";
+      if (id === MAIN)
+        return {
+          id,
+          path,
+          main: true,
+          duration: project.resolved ? timelineDuration(project.resolved) : 0,
+          beats: [],
+          broken: file.broken,
+        };
+      const composition = file.timeline
+        ? compositionOf(file.timeline, path)
+        : undefined;
+      return {
+        id,
+        path,
+        main: false,
+        timeline: file.timeline,
+        duration: composition?.duration ?? 0,
+        beats: composition?.beats.map((b) => b.id) ?? [],
+        broken: file.broken,
+      };
+    });
   }
 
   private stateView(): RioState {
@@ -364,7 +468,15 @@ export class RioHost {
   private renderable(name?: string) {
     return this.serial(async () => {
       const state = await this.projectState(name);
-      return renderProjectOf(state.project, state.timeline);
+      return renderProjectOf(
+        state.project,
+        state.files.get(MAIN)?.timeline,
+        Object.fromEntries(
+          [...state.files].flatMap(([id, f]) =>
+            id !== MAIN && f.timeline ? [[id, f.timeline]] : [],
+          ),
+        ),
+      );
     });
   }
 
@@ -430,8 +542,10 @@ export class RioHost {
         return this.stateView();
       }),
     check: () => this.serial(async () => checkWorkspace(this.workspace())),
-    project: (name) =>
-      this.serial(async () => this.view(await this.projectState(name))),
+    project: (name, composition) =>
+      this.serial(async () =>
+        this.view(await this.projectState(name), composition),
+      ),
     timelineText: (name, at) =>
       this.serial(async () =>
         formatTimeline((await this.projectState(name)).project, at),
@@ -455,20 +569,40 @@ export class RioHost {
       this.serial(async () =>
         moduleCodesOf((await this.projectState(name)).project),
       ),
-    apply: (name, op: TimelineOp, label) =>
+    apply: (name, op: TimelineOp, label, composition) =>
       this.serial(async () => {
         const state = await this.projectState(name);
-        if (!state.timeline)
+        const { id, file } = this.file(state, composition);
+        if (!file.timeline)
           throw new Error(
-            `Project "${state.project.name}" has no readable timeline.`,
+            `${pathOf(state.project, id) ?? `Project "${state.project.name}"`} has no readable timeline.`,
           );
-        const next = state.history.apply(state.timeline, op, label);
+        const next = file.history.apply(file.timeline, op, label);
         try {
-          await this.write(state, next);
+          await this.write(state, id, next);
         } catch (error) {
-          state.history.discardLast();
+          file.history.discardLast();
           throw error;
         }
+        return this.view(state, id);
+      }),
+    openComposition: (name, composition) =>
+      this.serial(async () => {
+        const state = await this.projectState(name);
+        state.open = this.file(state, composition).id;
+        this.changed();
+        return this.view(state);
+      }),
+    newComposition: (name, composition) =>
+      this.serial(async () => {
+        const state = await this.projectState(name);
+        const id = await createComposition(state.project, composition);
+        await this.load(state.project.name, state);
+        const file = state.files.get(id);
+        if (file) file.written = await this.readTimeline(state, id);
+        state.open = id;
+        await this.summarize();
+        this.changed();
         return this.view(state);
       }),
     exportVideo: async (name, options = {}) => {
@@ -554,23 +688,25 @@ export class RioHost {
       );
       return { frames, warnings: result.warnings };
     },
-    undo: (name) =>
+    undo: (name, composition) =>
       this.serial(async () => {
         const state = await this.projectState(name);
-        if (!state.timeline) throw new Error("Nothing to undo.");
-        const result = state.history.undo(state.timeline);
+        const { id, file } = this.file(state, composition);
+        if (!file.timeline) throw new Error("Nothing to undo.");
+        const result = file.history.undo(file.timeline);
         if (!result) throw new Error("Nothing to undo.");
-        await this.write(state, result.timeline);
-        return this.view(state);
+        await this.write(state, id, result.timeline);
+        return this.view(state, id);
       }),
-    redo: (name) =>
+    redo: (name, composition) =>
       this.serial(async () => {
         const state = await this.projectState(name);
-        if (!state.timeline) throw new Error("Nothing to redo.");
-        const result = state.history.redo(state.timeline);
+        const { id, file } = this.file(state, composition);
+        if (!file.timeline) throw new Error("Nothing to redo.");
+        const result = file.history.redo(file.timeline);
         if (!result) throw new Error("Nothing to redo.");
-        await this.write(state, result.timeline);
-        return this.view(state);
+        await this.write(state, id, result.timeline);
+        return this.view(state, id);
       }),
   };
 }

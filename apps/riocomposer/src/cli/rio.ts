@@ -3,6 +3,7 @@ import { basename, dirname, extname, relative, resolve, sep } from "node:path";
 import {
   checkProject,
   checkWorkspace,
+  compositionsOf,
   createProject,
   createWorkspace,
   findWorkspaceRoot,
@@ -266,7 +267,11 @@ export const runCli = async (
               clips: resolved ? Object.fromEntries(resolved.clips) : undefined,
               frame:
                 at !== undefined && timeline && file
-                  ? evaluate(timeline, at, { fps: file.fps, resolved })
+                  ? evaluate(timeline, at, {
+                      fps: file.fps,
+                      resolved,
+                      compositions: compositionsOf(project),
+                    })
                   : undefined,
               diagnostics: project.diagnostics,
             },

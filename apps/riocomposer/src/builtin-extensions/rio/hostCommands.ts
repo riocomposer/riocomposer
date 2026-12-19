@@ -27,10 +27,18 @@ const project = z
   .optional()
   .describe("The project; the selected one when omitted.");
 
+const composition = z
+  .string()
+  .optional()
+  .describe(
+    'The composition to change: "main" (the main timeline) or a composition\'s id (rio.compositions lists them); the one open in the editor when omitted.',
+  );
+
 const seconds = z.number().min(0).describe("Seconds.");
 
 const summary = (view: ProjectView) => ({
   project: view.name,
+  composition: view.composition,
   problems: view.diagnostics
     .filter((d) => d.severity !== "info")
     .map((d) => `${d.severity}: ${d.path ?? d.file ?? ""} ${d.message}`),
@@ -55,7 +63,7 @@ export const rioHostCommands = (
     (await ctx.commands.execute<{ time: number }>("rio.editorState")).time;
 
   /** A command that is one timeline operation, undoable, on a project. */
-  const op = <A extends { project?: string }>(spec: {
+  const op = <A extends { project?: string; composition?: string }>(spec: {
     id: string;
     title: string;
     description: string;
@@ -73,7 +81,12 @@ export const rioHostCommands = (
     describe: spec.describe,
     execute: async (args) =>
       summary(
-        await methods.apply(args.project, spec.toOp(args), spec.describe(args)),
+        await methods.apply(
+          args.project,
+          spec.toOp(args),
+          spec.describe(args),
+          args.composition,
+        ),
       ),
   });
 
@@ -128,28 +141,33 @@ export const rioHostCommands = (
       title: "Add Marker at Playhead",
       category,
       description:
-        'Adds a timeline marker named m1, m2… at the playhead (or at "at", in seconds), optionally with a cue. Returns its id.',
+        'Adds a timeline marker named m1, m2… at the playhead (or at "at", in seconds), optionally with a cue. With "beat": true it is a beat of the composition (named beat1, beat2…): the composition holds there until the clip placing it says when. Returns its id.',
       approval: "agent",
       args: z.object({
         project,
+        composition,
         at: seconds.optional(),
         cue: z
           .record(z.string(), z.unknown())
           .optional()
           .describe('e.g. { "focus": "GB" }'),
+        beat: z.boolean().optional(),
       }),
-      describe: (a) => `Add a marker ${when(a.at)}`,
+      describe: (a) => `Add a ${a.beat ? "beat" : "marker"} ${when(a.at)}`,
       execute: async (args, { commands }) => {
-        const view = await methods.project(args.project);
-        let n = (view.timeline?.markers?.length ?? 0) + 1;
-        while (view.markers[`m${n}`] !== undefined) n++;
+        const view = await methods.project(args.project, args.composition);
+        const prefix = args.beat ? "beat" : "m";
+        let n = 1;
+        while (view.markers[`${prefix}${n}`] !== undefined) n++;
         const marker = {
-          id: `m${n}`,
+          id: `${prefix}${n}`,
           at: args.at ?? (await playhead()),
           ...(args.cue ? { cue: args.cue } : {}),
+          ...(args.beat ? { beat: true } : {}),
         };
         await commands.execute("timeline.setMarker", {
           project: view.name,
+          composition: view.composition,
           marker,
         });
         return { markerId: marker.id };
@@ -164,6 +182,7 @@ export const rioHostCommands = (
       approval: "agent",
       args: z.object({
         project,
+        composition,
         module: z.string().optional().describe("An effect module."),
         at: seconds.optional(),
         duration: z.number().positive().optional(),
@@ -171,7 +190,7 @@ export const rioHostCommands = (
       }),
       describe: (a) => `Add a ${a.module ?? "grade"} adjustment ${when(a.at)}`,
       execute: async (args, { commands }) => {
-        const view = await methods.project(args.project);
+        const view = await methods.project(args.project, args.composition);
         const at = args.at ?? (await playhead());
         const duration = args.duration ?? 3;
         const module = args.module ?? "grade";
@@ -192,11 +211,13 @@ export const rioHostCommands = (
             trackId = `adjust${++t}`;
           await commands.execute("timeline.addTrack", {
             project: view.name,
+            composition: view.composition,
             track: { id: trackId, name: "adjust" },
           });
         }
         await commands.execute("timeline.insertClip", {
           project: view.name,
+          composition: view.composition,
           trackId,
           clip: {
             id,
@@ -373,6 +394,7 @@ export const rioHostCommands = (
       description: "Adds a track. The first track is drawn at the back.",
       args: z.object({
         project,
+        composition,
         track: TrackSchema.partial({ clips: true }),
         index: z
           .number()
@@ -394,6 +416,7 @@ export const rioHostCommands = (
       description: "Removes a track and its clips.",
       args: z.object({
         project,
+        composition,
         trackId: z.string(),
       }),
       toOp: (a) => ({ op: "removeTrack", trackId: a.trackId }),
@@ -406,6 +429,7 @@ export const rioHostCommands = (
         "Renames a track (name null removes the name) or hides it: a hidden track is not drawn, in the viewport or in renders.",
       args: z.object({
         project,
+        composition,
         trackId: z.string(),
         name: z.string().nullable().optional(),
         hidden: z.boolean().optional(),
@@ -430,6 +454,7 @@ export const rioHostCommands = (
         "Adds a clip to a track. See rio.listModules for modules and their params.",
       args: z.object({
         project,
+        composition,
         trackId: z.string(),
         clip: ClipSchema,
         index: z.number().int().min(0).optional(),
@@ -449,6 +474,7 @@ export const rioHostCommands = (
         "Moves, retimes or re-modules a clip, moves it to another track, or sets its transition or effects.",
       args: z.object({
         project,
+        composition,
         clipId: z.string(),
         changes: z.object({
           start: TimeSchema.optional(),
@@ -462,6 +488,13 @@ export const rioHostCommands = (
             .nullable()
             .optional()
             .describe("Shader passes on the clip; null removes them."),
+          beats: z
+            .record(z.string(), TimeSchema)
+            .nullable()
+            .optional()
+            .describe(
+              'For a clip placing a composition: when it reaches each of its beats, by beat id (seconds from the clip\'s start, or an anchor such as { "at": "marker:india" }). It holds at a beat until then. Replaces all its beats; null removes them.',
+            ),
           trackId: z.string().optional(),
           index: z.number().int().min(0).optional(),
         }),
@@ -481,6 +514,7 @@ export const rioHostCommands = (
         'How a clip arrives over the clip before it on its track: a transition module ("crossfade", "wipe", "slide", or a workspace one) lasting "duration" seconds from the clip\'s start. Omit module to remove it.',
       args: z.object({
         project,
+        composition,
         clipId: z.string(),
         module: z.string().optional(),
         duration: z.number().positive().optional(),
@@ -510,6 +544,7 @@ export const rioHostCommands = (
       description: "Removes a clip.",
       args: z.object({
         project,
+        composition,
         clipId: z.string(),
       }),
       toOp: (a) => ({ op: "removeClip", clipId: a.clipId }),
@@ -522,6 +557,7 @@ export const rioHostCommands = (
         'Sets one param of a clip: a value, { "keyframes": [{ "t", "value", "ease"? }] } (t is seconds from the clip start, or an anchor such as { "at": "marker:brazil", "offset": -0.4 }), or { "bind": "clip.progress", "map"?: { "to": [a, b] } }. Omit value to remove the param.',
       args: z.object({
         project,
+        composition,
         clipId: z.string(),
         name: z.string(),
         value: z.unknown().optional(),
@@ -541,9 +577,10 @@ export const rioHostCommands = (
       id: "timeline.setMarker",
       title: "Set Marker",
       description:
-        'Adds or moves a timeline marker (a beat, a cut, a plain time). A marker may carry a cue, e.g. { "focus": "GB" }, for params that follow cues. Narration markers live in script.md as Word{#id} or Word{#id focus=GB}.',
+        'Adds or moves a timeline marker (a cut, a plain time). A marker may carry a cue, e.g. { "focus": "GB" }, for params that follow cues. In a composition, "beat": true makes it a beat: the composition holds there until the clip placing it says when (its "beats"). Narration markers live in script.md as Word{#id} or Word{#id focus=GB}.',
       args: z.object({
         project,
+        composition,
         marker: MarkerSchema,
       }),
       toOp: (a) => ({ op: "setMarker", marker: a.marker }),
@@ -555,6 +592,7 @@ export const rioHostCommands = (
       description: "Removes a timeline marker.",
       args: z.object({
         project,
+        composition,
         markerId: z.string(),
       }),
       toOp: (a) => ({ op: "removeMarker", markerId: a.markerId }),
@@ -567,9 +605,10 @@ export const rioHostCommands = (
       description:
         "Undoes the last change to a project's timeline, including edits made to the file outside Rio.",
       approval: "agent",
-      args: z.object({ project }),
+      args: z.object({ project, composition }),
       describe: () => "Undo the last timeline change",
-      execute: async ({ project: name }) => summary(await methods.undo(name)),
+      execute: async ({ project: name, composition: id }) =>
+        summary(await methods.undo(name, id)),
     }),
     defineCommand({
       id: "timeline.redo",
@@ -577,9 +616,48 @@ export const rioHostCommands = (
       category,
       description: "Redoes the last undone timeline change.",
       approval: "agent",
-      args: z.object({ project }),
+      args: z.object({ project, composition }),
       describe: () => "Redo the last undone timeline change",
-      execute: async ({ project: name }) => summary(await methods.redo(name)),
+      execute: async ({ project: name, composition: id }) =>
+        summary(await methods.redo(name, id)),
+    }),
+    defineCommand({
+      id: "rio.compositions",
+      title: "List Compositions",
+      category,
+      hidden: true,
+      description:
+        'A project\'s main timeline and its compositions (ADR 0033): each composition is a timeline in timelines/<id>.rio.json that a clip places with "module": "<id>". With its length, its beats (markers with "beat": true, where it holds until the placing clip\'s "beats" says when), and which one the editor has open.',
+      args: z.object({ project }),
+      execute: async ({ project: name }) => {
+        const view = await methods.project(name);
+        return {
+          open: view.composition,
+          compositions: view.compositions.map((c) => ({
+            id: c.id,
+            file: c.path,
+            ...(c.main ? { main: true } : {}),
+            duration: Number(c.duration.toFixed(3)),
+            beats: c.beats,
+            ...(c.broken ? { broken: true } : {}),
+          })),
+        };
+      },
+    }),
+    defineCommand({
+      id: "rio.openComposition",
+      title: "Open Composition",
+      category,
+      description:
+        'Shows a composition in the editor (timeline, viewport, inspector); "main" is the main timeline. Timeline commands then change it unless given another composition.',
+      args: z.object({
+        project,
+        composition: z.string().describe('"main" or a composition\'s id.'),
+      }),
+      execute: async ({ project: name, composition: id }) => {
+        const view = await methods.openComposition(name, id);
+        return { project: view.name, open: view.composition };
+      },
     }),
   ];
 };

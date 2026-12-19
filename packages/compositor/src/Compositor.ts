@@ -20,6 +20,7 @@ export type CompositorOptions = {
 };
 
 export type RenderStats = {
+  /** Layers in the frame, those inside placed compositions included. */
   layers: number;
   /** Layers whose picture was drawn this frame (the rest came from the cache). */
   drawn: number;
@@ -93,6 +94,7 @@ export class Compositor {
   private html: HtmlCapture | undefined;
   private readonly htmlPictures = new Map<string, ImageBitmap>();
   private frameCount = 0;
+  private drawnCount = 0;
   private background: [number, number, number];
 
   constructor(
@@ -179,8 +181,10 @@ export class Compositor {
     const drawn = this.disposed ? 0 : this.draw(plan);
     for (const bitmap of this.htmlPictures.values()) bitmap.close();
     this.htmlPictures.clear();
+    const count = (layers: PlannedLayer[]): number =>
+      layers.reduce((n, l) => n + 1 + count(l.children ?? []), 0);
     return {
-      layers: plan.layers.length,
+      layers: count(plan.layers),
       drawn,
       missing: plan.missing,
       html,
@@ -212,6 +216,9 @@ export class Compositor {
     const visit = (layer: PlannedLayer) => {
       if (layer.def.html) live.push(layer);
       if (layer.transition) visit(layer.transition.from);
+      // A composition whose picture is cached draws none of its pages.
+      if (layer.children && this.cache.get(layer.clipId)?.key !== layer.key)
+        layer.children.forEach(visit);
     };
     plan.layers.forEach(visit);
     const count = live.length;
@@ -273,31 +280,48 @@ export class Compositor {
   }
 
   private draw(plan: FramePlan): number {
-    const gl = this.gl;
     this.frameCount++;
-    let drawn = 0;
-    const picture = (layer: PlannedLayer): Cached | undefined => {
-      const cached = this.cache.get(layer.clipId);
-      if (cached && cached.key === layer.key) {
-        cached.lastUsed = this.frameCount;
-        return cached;
+    this.drawnCount = 0;
+    this.compose(plan.layers, null);
+    for (const t of this.frameTargets.splice(0)) this.pool.push(t);
+    for (const [id, entry] of this.cache) {
+      if (this.frameCount - entry.lastUsed > 90) {
+        this.release(entry.target);
+        this.cache.delete(id);
       }
-      const made = this.paint(layer);
-      if (cached) this.release(cached.target);
-      if (!made) {
-        this.cache.delete(layer.clipId);
-        return undefined;
-      }
-      drawn++;
-      const entry: Cached = {
-        key: layer.key,
-        ...made,
-        lastUsed: this.frameCount,
-      };
-      this.cache.set(layer.clipId, entry);
-      return entry;
-    };
+    }
+    return this.drawnCount;
+  }
 
+  /** The layer's picture: from the cache while its key is the same, else painted. */
+  private picture(layer: PlannedLayer): Cached | undefined {
+    const cached = this.cache.get(layer.clipId);
+    if (cached && cached.key === layer.key) {
+      cached.lastUsed = this.frameCount;
+      return cached;
+    }
+    const made = this.paint(layer);
+    if (cached) this.release(cached.target);
+    if (!made) {
+      this.cache.delete(layer.clipId);
+      return undefined;
+    }
+    this.drawnCount++;
+    const entry: Cached = {
+      key: layer.key,
+      ...made,
+      lastUsed: this.frameCount,
+    };
+    this.cache.set(layer.clipId, entry);
+    return entry;
+  }
+
+  /**
+   * Stacks layers into `out`: the screen (null), over the video's background,
+   * or a placed composition's picture, over transparency.
+   */
+  private compose(layers: PlannedLayer[], out: Target | null): void {
+    const gl = this.gl;
     const placed: {
       source?: Cached | Target;
       transform?: Transform;
@@ -305,12 +329,12 @@ export class Compositor {
       /** An adjustment clip: its shader runs on everything placed before it. */
       adjust?: PlannedLayer;
     }[] = [];
-    for (const layer of plan.layers) {
+    for (const layer of layers) {
       if (layer.def.kind === "effect") {
         if (layer.def.shader) placed.push({ adjust: layer });
         continue;
       }
-      const pic = picture(layer);
+      const pic = this.picture(layer);
       if (!layer.transition) {
         if (pic)
           placed.push({
@@ -321,22 +345,22 @@ export class Compositor {
         continue;
       }
       const { from } = layer.transition;
-      const fromPic = picture(from);
+      const fromPic = this.picture(from);
       const a = this.frameTarget();
       const b = this.frameTarget();
       if (fromPic) this.place(fromPic, from.transform, a);
       if (pic) this.place(pic, layer.transform, b);
-      const out = this.frameTarget();
+      const result = this.frameTarget();
       this.shaderPass(
         layer.transition.module,
         layer.transition.def,
         [a.tex, b.tex],
         { ...layer.transition.params },
-        out,
+        result,
         layer.transition.progress,
         layer.time,
       );
-      placed.push({ source: out });
+      placed.push({ source: result });
     }
 
     const whole = (target: Target) => ({
@@ -345,52 +369,52 @@ export class Compositor {
       height: this.height,
     });
     const identity = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 };
-    // With an adjustment clip the frame is built offscreen, so the clip's
+    const clear = () => {
+      if (out) gl.clearColor(0, 0, 0, 0);
+      else {
+        const [r, g, b] = this.background;
+        gl.clearColor(r, g, b, 1);
+      }
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    };
+    // With an adjustment clip the picture is built offscreen, so the clip's
     // shader can read everything below it.
     let frame: Target | null = placed.some((p) => p.adjust)
       ? this.frameTarget()
       : null;
-    const [r, g, b] = this.background;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, frame?.fb ?? null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, frame?.fb ?? out?.fb ?? null);
     gl.viewport(0, 0, this.width, this.height);
-    gl.clearColor(r, g, b, 1);
-    gl.clear(gl.COLOR_BUFFER_BIT);
+    clear();
+    const into = frame ?? out;
     for (const item of placed) {
       if (item.adjust && frame) {
         const layer = item.adjust;
         for (const pass of [layer, ...layer.effects]) {
-          const out = this.frameTarget();
+          const next = this.frameTarget();
           this.shaderPass(
             pass.module,
             pass.def,
             [frame.tex],
             pass.params,
-            out,
+            next,
             layer.progress,
             layer.time,
           );
-          frame = out;
+          frame = next;
         }
       } else if (item.content && item.transform)
-        this.place(item.content, item.transform, frame);
+        this.place(item.content, item.transform, frame ?? into);
       else if (item.source)
-        this.place(whole(item.source as Target), identity, frame);
+        this.place(whole(item.source as Target), identity, frame ?? into);
     }
     if (frame) {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.clearColor(0, 0, 0, 1);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, out?.fb ?? null);
+      gl.viewport(0, 0, this.width, this.height);
+      if (out) gl.clearColor(0, 0, 0, 0);
+      else gl.clearColor(0, 0, 0, 1);
       gl.clear(gl.COLOR_BUFFER_BIT);
-      this.place(whole(frame), identity, null);
+      this.place(whole(frame), identity, out);
     }
-
-    for (const t of this.frameTargets.splice(0)) this.pool.push(t);
-    for (const [id, entry] of this.cache) {
-      if (this.frameCount - entry.lastUsed > 90) {
-        this.release(entry.target);
-        this.cache.delete(id);
-      }
-    }
-    return drawn;
   }
 
   /** The layer's picture: its module's drawing (or shader), then its effects. */
@@ -463,6 +487,9 @@ export class Compositor {
         gl.UNSIGNED_BYTE,
         this.scratch,
       );
+    } else if (layer.children) {
+      target = this.acquire();
+      this.compose(layer.children, target);
     } else if (def.shader) {
       target = this.acquire();
       this.shaderPass(

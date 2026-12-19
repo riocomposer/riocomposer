@@ -189,6 +189,36 @@ export const registerRioCommands = (
       },
     }),
     ctx.commands.register({
+      id: "rio.newComposition",
+      title: "New Composition…",
+      category,
+      description:
+        'Creates an empty composition (timelines/<name>.rio.json) in a project and opens it in the editor. Build it with the timeline commands, mark beats with timeline.setMarker ("beat": true), then place it in another timeline with a clip whose module is its name.',
+      approval: "agent",
+      args: z.object({
+        project: z
+          .string()
+          .optional()
+          .describe("The project; the selected one when omitted."),
+        name: z
+          .string()
+          .regex(/^[A-Za-z0-9_-]+$/, "Use letters, digits, - and _.")
+          .optional()
+          .describe("Its id, also its file name."),
+      }),
+      describe: (args) => `Create the composition "${args.name ?? "…"}"`,
+      execute: async ({ project, name: given }) => {
+        const name =
+          given ??
+          (await ctx.dialogs.input("Composition name", {
+            placeholder: "cement-chart",
+          }));
+        if (!name) return undefined;
+        const view = await call("newComposition", project, name);
+        return { project: view.name, open: view.composition };
+      },
+    }),
+    ctx.commands.register({
       id: "rio.selectProject",
       title: "Select Project…",
       category,

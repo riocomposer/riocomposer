@@ -11,7 +11,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { HTML_HOST_URL } from "../../common/fileUrl";
 import { editorState, useEditorState } from "./editorState";
 import { assetLoader, useProjectModules } from "./rendererModules";
-import { resolveProject } from "./resolveProject";
+import { resolveProject, viewCompositions } from "./resolveProject";
 import { useRio } from "./useRio";
 
 const clock = (t: number) => {
@@ -41,10 +41,19 @@ export const ViewportWidget = ({ ctx, isFocused }: WidgetProps) => {
     () => (project ? resolveProject(project) : undefined),
     [project],
   );
+  const compositions = useMemo(
+    () => (project ? viewCompositions(project) : {}),
+    [project],
+  );
 
   useEffect(() => {
+    // Each composition has its own playhead and selection: opening one starts at 0.
     if (project && file)
-      editorState.setProject(project.name, project.duration, file.fps);
+      editorState.setProject(
+        `${project.name}/${project.composition}`,
+        project.duration,
+        file.fps,
+      );
   }, [project, file]);
 
   // The compositor lives as long as the canvas and the video's size: an edit hands the
@@ -80,25 +89,39 @@ export const ViewportWidget = ({ ctx, isFocused }: WidgetProps) => {
       compositor.setAssets(assetLoader(ctx, dir, root));
   }, [ctx, dir, root, compositor]);
 
+  /** What the next frame is drawn from: a frame queued while another draws must use the latest, not what was current when it was queued. */
+  const latest = useRef<{
+    timeline: NonNullable<typeof project>["timeline"];
+    fps: number;
+    resolved: typeof resolved;
+    compositions: typeof compositions;
+    time: number;
+  }>(undefined);
+
   useEffect(() => {
     const timeline = project?.timeline;
-    const time = editor.time;
     if (!compositor || !timeline || !file || !modules) return;
+    latest.current = {
+      timeline,
+      fps: file.fps,
+      resolved,
+      compositions,
+      time: editor.time,
+    };
     const draw = async () => {
       if (busy.current) {
         queued.current = true;
         return;
       }
+      const input = latest.current;
+      if (!input?.timeline) return;
       busy.current = true;
       try {
-        const frame = evaluate(
-          timeline,
-          queued.current ? editorState.get().time : time,
-          {
-            fps: file.fps,
-            resolved,
-          },
-        );
+        const frame = evaluate(input.timeline, input.time, {
+          fps: input.fps,
+          resolved: input.resolved,
+          compositions: input.compositions,
+        });
         setStats(
           await ctx.activity.track("drawing a frame", compositor.render(frame)),
         );
@@ -113,7 +136,16 @@ export const ViewportWidget = ({ ctx, isFocused }: WidgetProps) => {
       }
     };
     void draw();
-  }, [ctx, compositor, project, file, resolved, editor.time, modules]);
+  }, [
+    ctx,
+    compositor,
+    project,
+    file,
+    resolved,
+    compositions,
+    editor.time,
+    modules,
+  ]);
 
   useEffect(() => {
     if (!editor.playing) return;

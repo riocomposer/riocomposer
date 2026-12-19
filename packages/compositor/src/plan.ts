@@ -3,6 +3,8 @@ import {
   type Layer,
   type ModuleDefinition,
   TRANSFORM_KEYS,
+  TRANSFORM_PARAMS,
+  z,
 } from "@riocomposer/timeline";
 
 export type ModuleLookup = (id: string) => ModuleDefinition | undefined;
@@ -45,7 +47,31 @@ export type PlannedLayer = {
     params: Record<string, unknown>;
     from: PlannedLayer;
   };
+  /** A placed composition (ADR 0033): these layers, drawn together into the layer's picture. */
+  children?: PlannedLayer[];
 };
+
+/** What draws a placed composition: its children, not a module of its own. */
+export const COMPOSITION_DEF: ModuleDefinition = {
+  kind: "visual",
+  title: "Composition",
+  params: z.object(TRANSFORM_PARAMS),
+};
+
+/** Everything that decides how a placed layer looks in its parent's picture. */
+const placedKey = (l: PlannedLayer): unknown => [
+  l.key,
+  l.transform,
+  l.def.kind === "effect" ? [l.time, l.progress] : null,
+  l.transition
+    ? [
+        l.transition.module,
+        l.transition.progress,
+        l.transition.params,
+        placedKey(l.transition.from),
+      ]
+    : null,
+];
 
 export type FramePlan = { layers: PlannedLayer[]; missing: string[] };
 
@@ -103,7 +129,7 @@ export const planFrame = (
   const missing = new Set<string>();
 
   const plan = (layer: Layer): PlannedLayer | undefined => {
-    const def = lookup(layer.module);
+    const def = layer.children ? COMPOSITION_DEF : lookup(layer.module);
     if (!def) {
       missing.add(layer.module);
       return undefined;
@@ -135,7 +161,11 @@ export const planFrame = (
       });
     }
     const assets = def.assets?.(all as never) ?? [];
+    const children = layer.children
+      ?.map(plan)
+      .filter((l): l is PlannedLayer => l !== undefined);
     const key = JSON.stringify([
+      children ? children.map(placedKey) : null,
       layer.module,
       def.html ?? null,
       params,
@@ -157,6 +187,7 @@ export const planFrame = (
       cues: layer.cues ?? {},
       progress: layer.progress,
       duration: layer.duration,
+      ...(children ? { children } : {}),
     };
     if (layer.transition) {
       const tdef = lookup(layer.transition.module);
@@ -187,6 +218,7 @@ export const planAssets = (plan: FramePlan): string[] => {
   const visit = (l: PlannedLayer) => {
     for (const a of l.assets) out.add(a);
     if (l.transition) visit(l.transition.from);
+    l.children?.forEach(visit);
   };
   plan.layers.forEach(visit);
   return [...out];

@@ -1,5 +1,6 @@
 import {
   BUILTIN_MODULES,
+  compositionOf,
   evaluate,
   type Timeline,
 } from "@riocomposer/timeline";
@@ -169,5 +170,49 @@ describe("a param out of its schema", () => {
     const layer = layerAt({ width: "wide", color: "#ff0000" });
     expect(layer?.params.width).toBe(200);
     expect(layer?.params.color).toBe("#ff0000");
+  });
+});
+
+describe("a placed composition", () => {
+  const compositions = {
+    sq: compositionOf({
+      ...square,
+      markers: [{ id: "go", at: 2, beat: true }],
+    }),
+  };
+  const main = (beats?: Record<string, number>): Timeline => ({
+    format: 4,
+    tracks: [
+      {
+        id: "t",
+        clips: [
+          {
+            id: "c",
+            module: "sq",
+            start: 0,
+            duration: 8,
+            params: { x: 50, opacity: 0.5 },
+            ...(beats ? { beats } : {}),
+          },
+        ],
+      },
+    ],
+  });
+  const planAt = (t: number, beats?: Record<string, number>) =>
+    planFrame(
+      evaluate(main(beats), t, { fps: 10, compositions }).layers,
+      lookup,
+    ).layers[0];
+
+  it("is one layer with its transform, its children drawn inside", () => {
+    const layer = planAt(1);
+    expect(layer?.transform.x).toBe(50);
+    expect(layer?.transform.opacity).toBe(0.5);
+    expect(layer?.children?.map((c) => c.clipId)).toEqual(["c/bg", "c/sq"]);
+  });
+
+  it("keeps its picture while a beat holds, and changes it when the inside moves", () => {
+    expect(planAt(3, { go: 6 })?.key).toBe(planAt(5, { go: 6 })?.key);
+    expect(planAt(1)?.key).not.toBe(planAt(1.5)?.key);
   });
 });

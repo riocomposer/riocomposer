@@ -12,7 +12,7 @@ import {
 } from "@riocomposer/timeline";
 import { build, type Plugin } from "esbuild";
 
-export type ModuleSource = "builtin" | "workspace" | "project";
+export type ModuleSource = "builtin" | "workspace" | "project" | "composition";
 
 export type ModuleInfo = {
   id: string;
@@ -39,7 +39,7 @@ export type ModuleSet = {
 const MODULE_FILE = /\.(ts|tsx|js|mjs)$/;
 const HTML_FILE = /\.html?$/;
 
-const toInfo = (
+export const toInfo = (
   id: string,
   def: ModuleDefinition,
   source: ModuleSource,
@@ -62,6 +62,20 @@ const toInfo = (
     unrepresentable: "any",
   }) as Record<string, unknown>,
 });
+
+/** A project's composition as a module a clip can place (ADR 0033): it draws its timeline, placed with the transform params. */
+export const compositionModule = (id: string, file: string): ModuleInfo =>
+  toInfo(
+    id,
+    {
+      kind: "visual",
+      title: id,
+      description: `A composition (${file}): its own timeline, drawn as one clip. The clip's "beats" says when it reaches each of its beats.`,
+      params: z.object(TRANSFORM_PARAMS),
+    },
+    "composition",
+    file,
+  );
 
 export const builtinModules = (): Map<string, ModuleInfo> =>
   new Map(

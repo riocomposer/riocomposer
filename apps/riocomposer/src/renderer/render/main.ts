@@ -19,7 +19,10 @@ import {
   pictureLoader,
 } from "../../builtin-extensions/rio/moduleLoading";
 import type { RenderProject } from "../../builtin-extensions/rio/protocol";
-import { resolveProject } from "../../builtin-extensions/rio/resolveProject";
+import {
+  compositionsFrom,
+  resolveProject,
+} from "../../builtin-extensions/rio/resolveProject";
 import { HTML_HOST_URL, toFileUrl } from "../../common/fileUrl";
 import type { RenderBridge } from "../../common/render-contract";
 
@@ -63,10 +66,11 @@ const run = async (): Promise<RenderResult> => {
     pictureLoader(async (path) => toFileUrl(path), project.dir, project.root),
   );
   const resolved = resolveProject(project);
+  const compositions = compositionsFrom(project.compositions);
 
   const draw = async (time: number) => {
     const stats = await compositor.render(
-      evaluate(timeline, time, { fps: file.fps, resolved }),
+      evaluate(timeline, time, { fps: file.fps, resolved, compositions }),
     );
     for (const id of stats.missing) warnings.add(`No module "${id}".`);
     for (const src of stats.missingAssets)

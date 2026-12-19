@@ -13,11 +13,11 @@ describe("parseFile", () => {
 
   it("asks for a format when there is none", () => {
     const result = parseFile("timeline", JSON.stringify({ tracks: [] }));
-    expect(result.diagnostics[0]?.message).toContain('"format": 3');
+    expect(result.diagnostics[0]?.message).toContain('"format": 4');
   });
 
   it("refuses a file made by a newer Rio", () => {
-    const result = parseFile("timeline", timeline({ format: 4 }));
+    const result = parseFile("timeline", timeline({ format: 5 }));
     expect(result.newer).toBe(true);
     expect(result.value).toBeUndefined();
     expect(result.diagnostics[0]?.message).toContain("newer Rio");

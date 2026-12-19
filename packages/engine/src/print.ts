@@ -1,11 +1,12 @@
 import {
   evaluate,
   formatDiagnostic,
+  type Layer,
   type Time,
   timelineDuration,
 } from "@riocomposer/timeline";
 import { checkProject } from "./check";
-import type { LoadedProject } from "./workspace";
+import { compositionsOf, type LoadedProject } from "./workspace";
 
 const secs = (n: number | undefined) =>
   n === undefined ? "unplaced" : `${Number(n.toFixed(3))}s`;
@@ -53,6 +54,22 @@ export const formatTimeline = (project: LoadedProject, at?: number): string => {
       );
   }
 
+  const compositions = compositionsOf(project);
+  const ids = Object.keys(compositions);
+  if (ids.length) {
+    lines.push(
+      "",
+      "compositions (place one with a clip whose module is its id)",
+    );
+    for (const id of ids) {
+      const c = compositions[id];
+      if (!c) continue;
+      lines.push(
+        `  ${id.padEnd(16)} ${secs(c.duration)}${c.beats.length ? `  beats ${c.beats.map((b) => `${b.id} ${secs(b.at)}`).join(", ")}` : ""}  (${c.file})`,
+      );
+    }
+  }
+
   if (at === undefined) {
     timeline.tracks.forEach((track, i) => {
       lines.push("", `track ${i} "${track.id}"${i === 0 ? " (back)" : ""}`);
@@ -62,8 +79,13 @@ export const formatTimeline = (project: LoadedProject, at?: number): string => {
           typeof clip.start === "number"
             ? ""
             : `  start = ${timeText(clip.start)}`;
+        const beats = clip.beats
+          ? `  beats ${Object.entries(clip.beats)
+              .map(([id, t]) => `${id} = ${timeText(t)}`)
+              .join(", ")}`
+          : "";
         lines.push(
-          `  ${clip.id.padEnd(16)} ${clip.module.padEnd(12)} ${secs(span?.start)} → ${secs(span?.end)}${anchored}`,
+          `  ${clip.id.padEnd(16)} ${clip.module.padEnd(12)} ${secs(span?.start)} → ${secs(span?.end)}${anchored}${beats}`,
         );
       }
     });
@@ -72,15 +94,16 @@ export const formatTimeline = (project: LoadedProject, at?: number): string => {
       fps: file.fps,
       resolved,
       file: project.timelinePath,
+      compositions,
     });
     lines.push(
       "",
       `at ${secs(frame.time)} (frame ${frame.frame}), back to front`,
     );
     if (frame.layers.length === 0) lines.push("  nothing on screen");
-    for (const layer of frame.layers) {
+    const show = (layer: Layer, indent: string) => {
       lines.push(
-        `  ${layer.clipId} (${layer.module}, ${Math.round(layer.progress * 100)}%)`,
+        `${indent}${layer.clipId} (${layer.module}, ${Math.round(layer.progress * 100)}%)`,
       );
       for (const [name, value] of Object.entries(layer.params)) {
         const move = layer.cues?.[name];
@@ -90,9 +113,14 @@ export const formatTimeline = (project: LoadedProject, at?: number): string => {
             : move?.cue
               ? `  (cue ${move.cue})`
               : "";
-        lines.push(`    ${name} = ${short(value)}${moving}`);
+        lines.push(`${indent}  ${name} = ${short(value)}${moving}`);
       }
-    }
+      if (layer.children) {
+        lines.push(`${indent}  inside, back to front:`);
+        for (const child of layer.children) show(child, `${indent}    `);
+      }
+    };
+    for (const layer of frame.layers) show(layer, "  ");
   }
 
   if (diagnostics.length)

@@ -1,10 +1,12 @@
 import { defineUiExtension } from "@riocomposer/sdk";
 import {
+  Clapperboard,
   FolderTree,
   GanttChart,
   MonitorPlay,
   SlidersHorizontal,
 } from "lucide-react";
+import { CompositionsWidget } from "./CompositionsWidget";
 import { registerRioCommands } from "./commands";
 import { InspectorWidget } from "./InspectorWidget";
 import type { RioHostMethods, RioState } from "./protocol";
@@ -25,6 +27,8 @@ A workspace holds projects (projects/<name>/) that share modules/, assets/ and s
 A clip is { id, module, start, duration, params }. A time is seconds or an anchor { "at": "marker:<id>" | "clip:<id>.start" | "clip:<id>.end", "offset"?: seconds }; anchor to narration markers so timing follows the words when the script changes. A param is a value, { "keyframes": [{ "t", "value", "ease"? }] } (t is seconds from the clip start, or an anchor) or { "bind": "clip.progress", "map"?: { "to": [a, b] } }, or { "follow": "cues" }.
 
 Beats are markers with cues. A marker can carry a cue, e.g. { "id": "uk", "at": 9.2, "cue": { "focus": "GB" } } in the timeline, or Brazil{#brazil focus=BR} in script.md (on the spoken word). A param written { "follow": "cues", "transition"?: seconds, "initial"?: value } takes each cue's value for its name, in time order, arriving on the cue. To add a beat, add a marker with a cue; do not add keyframes.
+
+A project's timelines/ folder holds its main timeline and its compositions: a composition (timelines/<id>.rio.json) is a timeline built once and placed as one clip with "module": "<id>", so a long video is assembled from pieces (a chart, a title card, a scene). Its markers with "beat": true are beats: placed, it plays at normal speed up to a beat, holds there, and goes on when the placing clip's "beats" says, e.g. "beats": { "india": { "at": "marker:india" } } (seconds from the clip's start, or an anchor; usually a script word). Build what happens after a beat by anchoring its clips to the beat marker. Beats with no time are played through. rio.compositions lists them; rio.openComposition shows one in the editor, and the timeline.* commands change the open one unless given "composition". rio.newComposition makes one.
 
 An effect module used as a clip is an adjustment clip: while it lasts it filters every track below it (timeline.addAdjustment; "grade" with saturation 0 is black and white, and its params can follow cues). A clip's "transition" is how it arrives over the clip before it on its track (timeline.setTransition), and its "effects" are shader passes on that clip alone.
 
@@ -62,6 +66,23 @@ export default defineUiExtension({
       component: WorkspaceWidget,
     });
     ctx.widgets.register({
+      id: "rio.compositions",
+      title: "Compositions",
+      description:
+        "The selected project's main timeline and compositions: click one to edit it, drag one onto the timeline to place it",
+      icon: Clapperboard,
+      defaultPart: "left",
+      order: 10,
+      actions: [
+        {
+          command: "rio.newComposition",
+          title: "New Composition…",
+          icon: "plus",
+        },
+      ],
+      component: CompositionsWidget,
+    });
+    ctx.widgets.register({
       id: "rio.timeline",
       title: "Timeline",
       description: "The selected project's tracks, clips, markers and problems",
@@ -77,6 +98,13 @@ export default defineUiExtension({
           command: "timeline.addMarker",
           title: "Add a marker at the playhead",
           icon: "flag",
+        },
+        {
+          command: "timeline.addMarker",
+          args: { beat: true },
+          title:
+            "Add a beat at the playhead (a composition holds there until the clip placing it says when)",
+          icon: "skip-forward",
         },
         {
           command: "rio.zoomTimeline",
@@ -174,6 +202,7 @@ export default defineUiExtension({
     };
     for (const widget of [
       "rio.workspace",
+      "rio.compositions",
       "rio.viewport",
       "rio.timeline",
       "rio.inspector",

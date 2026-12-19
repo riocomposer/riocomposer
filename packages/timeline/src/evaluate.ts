@@ -1,3 +1,4 @@
+import { beatTriggers, type Composition, compositionTime } from "./composition";
 import type { Diagnostic } from "./diagnostics";
 import { ease, interpolateValue } from "./interpolate";
 import {
@@ -42,6 +43,8 @@ export type Layer = {
     params: Record<string, unknown>;
     from: Layer;
   };
+  /** When the clip places a composition: its layers at the time inside it, drawn as this one layer's picture. */
+  children?: Layer[];
 };
 
 /**
@@ -66,6 +69,10 @@ export type EvaluateContext = {
   /** Pass a resolution to reuse it across frames. */
   resolved?: ResolvedTimeline;
   file?: string;
+  /** Compositions clips may place, by module id (ADR 0033). */
+  compositions?: Record<string, Composition>;
+  /** The compositions this timeline is inside, outermost first: placing one of them again is a cycle. */
+  within?: string[];
 };
 
 export type Frame = {
@@ -196,6 +203,68 @@ export const evaluateParams = (
   return params;
 };
 
+/** The layers of a composition placed by `clip`, `local` seconds into the clip. */
+const placeComposition = (
+  clip: Clip,
+  clipStart: number,
+  local: number,
+  path: string,
+  env: {
+    composition: Composition;
+    resolved: ResolvedTimeline;
+    ctx: EvaluateContext;
+    report: (path: string, diagnostic: Omit<Diagnostic, "path">) => void;
+    diagnostics: Diagnostic[];
+  },
+): Layer[] | undefined => {
+  const { composition, ctx, report } = env;
+  const within = ctx.within ?? [];
+  if (within.includes(clip.module)) {
+    report(`${path}.module`, {
+      severity: "error",
+      message: `Composition "${clip.module}" places itself (${[...within, clip.module].join(" → ")}), so it is not drawn here.`,
+    });
+    return undefined;
+  }
+  const { triggers, unresolved } = beatTriggers(clip, clipStart, env.resolved);
+  for (const id of unresolved)
+    report(`${path}.beats.${id}`, {
+      severity: "error",
+      message: `This beat's time cannot be resolved (${JSON.stringify(clip.beats?.[id])}), so the composition plays through it.`,
+    });
+  const lastFrame = Math.max(0, composition.duration - 1 / ctx.fps);
+  const inner = compositionTime(
+    local,
+    composition.beats,
+    triggers,
+    lastFrame,
+    1 / ctx.fps,
+  );
+  const frame = evaluate(composition.timeline, inner, {
+    fps: ctx.fps,
+    resolved: composition.resolved,
+    compositions: ctx.compositions,
+    within: [...within, clip.module],
+    file: composition.file,
+  });
+  env.diagnostics.push(
+    ...frame.diagnostics.slice(composition.resolved.diagnostics.length),
+  );
+  const prefix = (layer: Layer): Layer => ({
+    ...layer,
+    clipId: `${clip.id}/${layer.clipId}`,
+    ...(layer.transition
+      ? {
+          transition: {
+            ...layer.transition,
+            from: prefix(layer.transition.from),
+          },
+        }
+      : {}),
+  });
+  return frame.layers.map(prefix);
+};
+
 /**
  * The frame that time `t` falls in. Frame n lasts from n / fps up to the next
  * one, so this floors; the tolerance keeps a frame's own start time (209 / 30,
@@ -244,7 +313,7 @@ export const evaluate = (
       const path = `tracks[${trackIndex}].clips[${clipIndex}]`;
       const at = { start: span.start, duration: clip.duration };
       const cueStates: Record<string, CueState> = {};
-      return {
+      const layer: Layer = {
         clipId: clip.id,
         trackId: track.id,
         trackIndex,
@@ -276,6 +345,16 @@ export const evaluate = (
           ),
         })),
       };
+      const composition = ctx.compositions?.[clip.module];
+      if (composition)
+        layer.children = placeComposition(clip, span.start, local, path, {
+          composition,
+          resolved,
+          ctx,
+          report,
+          diagnostics,
+        });
+      return layer;
     };
 
     const hidden = new Set<string>();
