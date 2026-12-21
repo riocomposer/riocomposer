@@ -82,7 +82,9 @@ const timeText = (t: Time) =>
     ? secs(t)
     : `${t.at}${t.offset ? ` ${t.offset > 0 ? "+" : ""}${t.offset}s` : ""}`;
 
+/** A drag let go of is `released`: it is still drawn until its edit is on screen. */
 type Drag = {
+  released?: boolean;
   clip: Clip;
   span: ClipSpan;
   mode: DragMode;
@@ -91,6 +93,7 @@ type Drag = {
   pointer: number;
 };
 type MarkerDrag = {
+  released?: boolean;
   marker: Marker;
   t0: number;
   x0: number;
@@ -280,19 +283,20 @@ export const TimelineWidget = ({ ctx }: WidgetProps) => {
     });
   };
   const moveDrag = (e: React.PointerEvent) => {
-    if (drag && e.pointerId === drag.pointer)
+    if (drag && !drag.released && e.pointerId === drag.pointer)
       setDrag({ ...drag, delta: (e.clientX - drag.x0) / zoom });
   };
   const endDrag = (e: React.PointerEvent) => {
-    if (!drag || e.pointerId !== drag.pointer) return;
+    if (!drag || drag.released || e.pointerId !== drag.pointer) return;
     const { changes } = result(drag);
-    setDrag(undefined);
-    if (changes)
-      void run("timeline.updateClip", {
-        project: project.name,
-        clipId: drag.clip.id,
-        changes,
-      });
+    if (!changes) return setDrag(undefined);
+    const released = { ...drag, released: true };
+    setDrag(released);
+    void run("timeline.updateClip", {
+      project: project.name,
+      clipId: drag.clip.id,
+      changes,
+    }).then(() => setDrag((d) => (d === released ? undefined : d)));
   };
 
   /** The names column's right edge: drag it to make the column wider or narrower. */
@@ -322,7 +326,7 @@ export const TimelineWidget = ({ ctx }: WidgetProps) => {
   const resolved = resolveProject(project);
   const resolve = (t: Time) => resolved?.time(t);
   const setParam = (clipId: string, name: string, value: unknown) =>
-    void run("timeline.setParam", {
+    run("timeline.setParam", {
       project: project.name,
       clipId,
       name,
@@ -569,6 +573,7 @@ export const TimelineWidget = ({ ctx }: WidgetProps) => {
                       onPointerMove={(e) => {
                         if (
                           markerDrag?.marker.id !== id ||
+                          markerDrag.released ||
                           e.pointerId !== markerDrag.pointer
                         )
                           return;
@@ -580,18 +585,26 @@ export const TimelineWidget = ({ ctx }: WidgetProps) => {
                       onPointerUp={(e) => {
                         if (
                           markerDrag?.marker.id === id &&
+                          !markerDrag.released &&
                           e.pointerId === markerDrag.pointer
                         ) {
                           const { changes } = markerResult(markerDrag);
-                          setMarkerDrag(undefined);
-                          if (changes?.start !== undefined) {
+                          if (changes?.start === undefined)
+                            setMarkerDrag(undefined);
+                          else {
+                            const released = { ...markerDrag, released: true };
+                            setMarkerDrag(released);
                             void run("timeline.setMarker", {
                               project: project.name,
                               marker: {
                                 ...markerDrag.marker,
                                 at: changes.start,
                               },
-                            });
+                            }).then(() =>
+                              setMarkerDrag((d) =>
+                                d === released ? undefined : d,
+                              ),
+                            );
                             return;
                           }
                         }

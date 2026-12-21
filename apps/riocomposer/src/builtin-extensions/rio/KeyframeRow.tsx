@@ -64,7 +64,14 @@ export const Diamond = ({
   />
 );
 
-type KeyDrag = { key: PlacedKey; x0: number; delta: number; pointer: number };
+/** A drag let go of is `released`: it is still drawn until its edit is on screen. */
+type KeyDrag = {
+  released?: boolean;
+  key: PlacedKey;
+  x0: number;
+  delta: number;
+  pointer: number;
+};
 
 export type KeyframeRowProps = {
   row: ParamRow;
@@ -86,7 +93,8 @@ export type KeyframeRowProps = {
   candidates: number[];
   /** The param's value at the playhead in `clip`, for a new keyframe. */
   valueAt: (clip: Clip, param: string) => unknown;
-  setParam: (clipId: string, param: string, value: unknown) => void;
+  /** Resolves once the edit is on screen. */
+  setParam: (clipId: string, param: string, value: unknown) => Promise<unknown>;
   focusTimeline: () => void;
 };
 
@@ -369,14 +377,16 @@ export const KeyframeRow = ({
                 });
               }}
               onPointerMove={(e) => {
-                if (drag && e.pointerId === drag.pointer)
+                if (drag && !drag.released && e.pointerId === drag.pointer)
                   setDrag({ ...drag, delta: (e.clientX - drag.x0) / zoom });
               }}
               onPointerUp={(e) => {
-                if (!drag || e.pointerId !== drag.pointer) return;
+                if (!drag || drag.released || e.pointerId !== drag.pointer)
+                  return;
                 const done = moved(drag);
-                setDrag(undefined);
-                if (!done?.result.value) return;
+                if (!done?.result.value) return setDrag(undefined);
+                const released = { ...drag, released: true };
+                setDrag(released);
                 const { value } = done.result;
                 const span = spans[done.clip.id];
                 const index = value.keyframes.findIndex((each) => {
@@ -389,7 +399,9 @@ export const KeyframeRow = ({
                     Math.abs(t - done.result.time) < 0.5 / fps
                   );
                 });
-                setParam(done.clip.id, param, value);
+                void setParam(done.clip.id, param, value).then(() =>
+                  setDrag((d) => (d === released ? undefined : d)),
+                );
                 editorState.selectKey({
                   clipId: done.clip.id,
                   param,

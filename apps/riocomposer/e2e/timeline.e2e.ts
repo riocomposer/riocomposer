@@ -51,6 +51,33 @@ describe("the timeline", () => {
     expect(startOf("note")).toEqual(before);
   });
 
+  it("keeps a dropped clip where it was let go, never back at its old place, while the move is saved", async () => {
+    const page = await app.page();
+    await page.evaluate(() => {
+      const el = document.querySelector<HTMLElement>(
+        '[role="button"][aria-label="note"]',
+      );
+      if (!el) throw new Error("No clip note.");
+      const lefts = [el.style.left];
+      (globalThis as { lefts?: string[] }).lefts = lefts;
+      new MutationObserver(() => {
+        if (lefts.at(-1) !== el.style.left) lefts.push(el.style.left);
+      }).observe(el, { attributes: true, attributeFilter: ["style"] });
+    });
+    await app.drag(clip("note"), { by: { x: 80, y: 0 } });
+    await app.whenIdle();
+    const lefts = await page.evaluate(
+      () => (globalThis as { lefts?: string[] }).lefts ?? [],
+    );
+    const start = lefts[0];
+    const moved = lefts.findIndex((l) => l !== start);
+    expect(moved).toBeGreaterThan(0);
+    expect(lefts.slice(moved)).not.toContain(start);
+
+    await app.click({ role: "button", name: "Undo", in: { part: "bottom" } });
+    await app.whenIdle();
+  });
+
   it("draws the HTML clips in the viewport", async () => {
     await app.run("rio.seek", { time: 2 });
     await app.whenIdle();
