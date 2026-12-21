@@ -1,0 +1,3 @@
+[mcp_servers.rio-dev]
+command = "node"
+args = ["packages/testing/bin/rio-dev-mcp.js"]
