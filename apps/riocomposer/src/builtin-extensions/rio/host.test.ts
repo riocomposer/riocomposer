@@ -230,3 +230,40 @@ describe("compositions", () => {
     expect(Object.keys(project.compositions)).toEqual(["chart"]);
   });
 });
+
+describe("Workspace memory", () => {
+  it("restores the last project after restart and honours an explicit project path", async () => {
+    const ctx = testContext([]);
+    await ctx.storage.set("last", root);
+    await ctx.storage.set("recent", ["old"]);
+    host.dispose();
+    host = new RioHost(ctx);
+    await host.start();
+    await host.methods.newProject("second");
+    await host.methods.saveNamesWidth(root, 215);
+    host.dispose();
+    await ctx.storage.set("last", "old");
+    host = new RioHost(ctx);
+    await host.start();
+    expect(await host.methods.state()).toMatchObject({
+      selected: "second",
+      namesWidth: 215,
+      recent: [root, "old"],
+    });
+    await host.methods.open(join(root, "projects", "demo"));
+    expect((await host.methods.open(root)).selected).toBe("demo");
+    await host.methods.select("second");
+    expect((await host.methods.open(root)).selected).toBe("second");
+    await rm(join(root, "projects", "second"), { recursive: true });
+    expect((await host.methods.open(root)).selected).toBe("demo");
+  });
+  it("isolates workspaces and ignores late resizing events", async () => {
+    await host.methods.newProject("second");
+    const other = join(root, "other");
+    await createWorkspace(other, "Other");
+    expect((await host.methods.open(other)).selected).toBeUndefined();
+    await host.methods.saveNamesWidth(root, 245);
+    expect((await host.methods.state()).namesWidth).toBeUndefined();
+    expect((await host.methods.open(root)).selected).toBe("second");
+  });
+});

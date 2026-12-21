@@ -41,6 +41,8 @@ export type RioState = {
   trusted: boolean;
   projects: ProjectSummary[];
   selected?: string;
+  namesWidth?: number;
+  defaultNamesWidth?: number;
   recent: string[];
   diagnostics: Diagnostic[];
   export?: ExportStatus;
@@ -128,6 +130,7 @@ export type RioHostMethods = {
     name: string,
     options?: { width?: number; height?: number; fps?: number },
   ): RioState;
+  saveNamesWidth(root: string, width?: number): void;
   select(name: string): RioState;
   trust(): RioState;
   check(): {

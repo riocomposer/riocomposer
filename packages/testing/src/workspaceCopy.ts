@@ -33,7 +33,11 @@ export const copyWorkspace = (
       }
       continue;
     }
-    cpSync(join(source, entry), join(target, entry), { recursive: true });
+    cpSync(join(source, entry), join(target, entry), {
+      recursive: true,
+      filter: (path) =>
+        entry !== ".riocomposer" || !path.endsWith(".local.json"),
+    });
   }
   if (keep)
     for (const project of keep)

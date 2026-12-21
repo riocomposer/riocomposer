@@ -19,6 +19,7 @@ describe("SettingsService", () => {
     await new SettingsService(path).load();
     expect(read(path)).toEqual({
       theme: "dark",
+      timelineNamesWidth: 160,
       keybindings: [],
       views: {},
       agent: {},
@@ -70,4 +71,18 @@ describe("SettingsService", () => {
     expect(existsSync(path)).toBe(true);
     expect(read(path).theme).toBe("dracula");
   });
+});
+
+it("keeps explicit values separate from inherited defaults on disk", async () => {
+  const path = join(home(), "settings.json");
+  writeFileSync(path, JSON.stringify({ theme: "light" }));
+  const service = new SettingsService(path);
+  await service.load();
+  await service.update({ timelineNamesWidth: 230 });
+  expect(read(path)).toEqual({ theme: "light", timelineNamesWidth: 230 });
+  await service.update({ timelineNamesWidth: undefined });
+  expect(service.get().timelineNamesWidth).toBe(160);
+  expect(read(path)).toEqual({ theme: "light" });
+  await expect(service.update({ timelineNamesWidth: 700 })).rejects.toThrow();
+  expect(read(path)).toEqual({ theme: "light" });
 });

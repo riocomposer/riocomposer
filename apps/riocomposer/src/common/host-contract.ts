@@ -18,15 +18,16 @@ import type {
   Layout,
   PromptDefinition,
   PromptInfo,
-  ViewsSettings,
 } from "@riocomposer/sdk";
 import type {
-  Keybinding,
   PathCheckOptions,
   PathCheckResult,
   PathPickerOptions,
 } from "@riocomposer/ui";
-import type { AgentBackendId } from "./agentBackends";
+import type { Settings } from "./settings";
+
+export type { Settings } from "./settings";
+
 import type { PromptRef } from "./agentPrompts";
 
 /**
@@ -34,37 +35,6 @@ import type { PromptRef } from "./agentPrompts";
  * do goes through here, so the host can run in Electron's main process today
  * and behind a WebSocket on a remote machine later, with no UI changes.
  */
-
-export type Settings = {
-  theme: string;
-  keybindings: Keybinding[];
-  /** Rename, hide or reorder views (the left bar), and give a view its own instructions for the agent. */
-  views: ViewsSettings;
-  agent: {
-    /** Which agent runs the chats; pi when unset. */
-    backend?: AgentBackendId;
-    /** Working directory for the agent; defaults to the user's home. */
-    cwd?: string;
-    /** pi's model. */
-    model?: { provider: string; id: string };
-    thinkingLevel?: string;
-    /**
-     * An Anthropic-compatible endpoint (such as a LiteLLM proxy) added to pi's
-     * own providers. `token` names an environment variable (`$NAME`), never a value.
-     */
-    endpoint?: { baseUrl?: string; token?: string };
-    claudeCode?: {
-      model?: string;
-      /** An Anthropic API key as `$NAME`; without it, your Claude Code login is used. */
-      apiKey?: string;
-      /** The `claude` binary to run instead of the bundled one. */
-      executable?: string;
-    };
-    codex?: { model?: string; executable?: string };
-  };
-  /** Rio's commands for agents outside the app, such as Claude Code, over MCP on 127.0.0.1 (ADR 0030). */
-  mcp?: { enabled?: boolean; port?: number };
-};
 
 export type HostMethods = {
   "app.info": () => AppInfo;

@@ -12,7 +12,13 @@ import {
   SkipForward,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { editorState, useEditorState } from "./editorState";
+import { defaults } from "../../common/settings";
+import {
+  clearLegacyWidth,
+  editorState,
+  legacyNamesWidth,
+  useEditorState,
+} from "./editorState";
 import { Diamond, KeyframeRow } from "./KeyframeRow";
 import { clipKeyTimes, removeKeyframe, trackRows } from "./keyframeRows";
 import { type DropPoint, placeDrag, usePlaceDrag } from "./placeDrag";
@@ -121,6 +127,25 @@ export const TimelineWidget = ({ ctx }: WidgetProps) => {
   const editor = useEditorState();
   const scrollerRef = useRef<HTMLDivElement>(null);
   const NAMES = editor.namesWidth;
+  const root = state?.root;
+  const saved = state?.namesWidth;
+  const initial = state?.defaultNamesWidth ?? defaults.timelineNamesWidth;
+  const persistWidth = (width?: number) => {
+    if (root)
+      void ctx.host
+        .call("saveNamesWidth", root, width)
+        .catch((e) => ctx.notify(String(e), "error"));
+  };
+  useLayoutEffect(() => {
+    if (!root) return;
+    const legacy = saved === undefined ? legacyNamesWidth() : undefined;
+    editorState.setNamesWidth(saved ?? legacy ?? initial);
+    if (legacy !== undefined)
+      void ctx.host
+        .call("saveNamesWidth", root, legacy)
+        .then(clearLegacyWidth)
+        .catch((e) => ctx.notify(String(e), "error"));
+  }, [root, saved, initial, ctx]);
   const [resizing, setResizing] = useState<{
     pointer: number;
     x0: number;
@@ -317,8 +342,14 @@ export const TimelineWidget = ({ ctx }: WidgetProps) => {
         if (resizing && e.pointerId === resizing.pointer)
           editorState.setNamesWidth(resizing.w0 + e.clientX - resizing.x0);
       }}
-      onPointerUp={() => setResizing(undefined)}
-      onDoubleClick={() => editorState.setNamesWidth(160)}
+      onPointerUp={() => {
+        setResizing(undefined);
+        persistWidth(editorState.get().namesWidth);
+      }}
+      onDoubleClick={() => {
+        editorState.setNamesWidth(initial);
+        persistWidth();
+      }}
     />
   );
   const tracks = [...(timeline?.tracks ?? [])].reverse();

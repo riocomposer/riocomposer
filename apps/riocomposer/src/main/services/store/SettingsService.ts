@@ -1,14 +1,9 @@
 import { copyFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Settings } from "../../../common/host-contract";
+import { defaults, readSettings } from "../../../common/settings";
 import { JsonFile } from "./JsonFile";
-
-export const defaultSettings: Settings = {
-  theme: "dark",
-  keybindings: [],
-  views: {},
-  agent: {},
-};
+export const defaultSettings = defaults;
 
 /** Keys from older settings files that no longer mean anything. */
 const withoutRemoved = (
@@ -22,7 +17,7 @@ const withoutRemoved = (
   const views = rest.views as
     | (Settings["views"] & { custom?: unknown })
     | undefined;
-  if (!views) return rest;
+  if (!isObject(views)) return rest;
   const { custom: _custom, overrides, ...viewRest } = views;
   return {
     ...rest,
@@ -30,6 +25,7 @@ const withoutRemoved = (
       ...viewRest,
       overrides: Object.fromEntries(
         Object.entries(overrides ?? {}).map(([id, override]) => {
+          if (!isObject(override)) return [id, override];
           const { layout: _layout, ...kept } = override as typeof override & {
             layout?: unknown;
           };
@@ -42,7 +38,7 @@ const withoutRemoved = (
 
 const merge = (input: Partial<Settings> | undefined): Settings => {
   const stored = withoutRemoved(input);
-  return mergeSettings(stored);
+  return mergeSettings(readSettings(stored, "user"));
 };
 
 const mergeSettings = (stored: Partial<Settings> | undefined): Settings => ({
@@ -56,6 +52,7 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 
 export class SettingsService {
   private file: JsonFile<Partial<Settings>>;
+  private explicit: Partial<Settings> = {};
   private current: Settings = defaultSettings;
   private listeners = new Set<(settings: Settings) => void>();
   /** The file exists but could not be read, so saving would replace something unreadable. */
@@ -71,10 +68,15 @@ export class SettingsService {
     const stored = await this.file.read();
     this.unreadable = stored === undefined && existed;
     this.current = merge(stored);
+    this.explicit = isObject(stored) ? stored : {};
     // A first start gets a real file, so the Settings view opens on it.
-    if (!existed) await this.file.write(this.current);
+    if (!existed) {
+      this.explicit = this.current;
+      await this.file.write(this.current);
+    }
     this.file.onExternalChange((value) => {
       if (!isObject(value)) return;
+      this.explicit = value;
       this.current = merge(value);
       this.notify();
     });
@@ -90,8 +92,10 @@ export class SettingsService {
       copyFileSync(this.path, `${this.path}.invalid-${Date.now()}`);
       this.unreadable = false;
     }
-    this.current = { ...this.current, ...patch };
-    await this.file.write(this.current);
+    const next = { ...this.explicit, ...readSettings(patch, "user", true) };
+    await this.file.write(next);
+    this.explicit = next;
+    this.current = merge(next);
     this.notify();
     return this.current;
   }

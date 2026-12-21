@@ -1,3 +1,6 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { HostContext } from "@riocomposer/sdk/host";
 import { LocalFileSystem } from "../../main/services/fs/LocalFileSystem";
 export const testContext = (
@@ -7,7 +10,10 @@ export const testContext = (
   const storage = new Map<string, unknown>();
   return {
     extension: { id: "rio", displayName: "Rio", path: "" },
-    paths: {} as HostContext["paths"],
+    paths: {
+      home: tmpdir(),
+      riocomposerHome: mkdtempSync(join(tmpdir(), "rio-test-home-")),
+    },
     notify() {},
     commands: {
       register: () => ({ dispose() {} }),

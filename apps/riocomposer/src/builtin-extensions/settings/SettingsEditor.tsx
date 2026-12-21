@@ -2,6 +2,7 @@ import type { UiContext } from "@riocomposer/sdk";
 import { ActivityIndicator, Button, readCssPixels } from "@riocomposer/ui";
 import { Save } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { defaults, settingsJsonSchema } from "../../common/settings";
 import { jsonDefaults, monaco } from "./monaco/monaco";
 import {
   applyRiocomposerMonacoTheme,
@@ -15,16 +16,7 @@ const MODEL_URI = monaco.Uri.parse("riocomposer-settings:/settings.json");
 
 /** What a new settings.json starts with. */
 const starter = (theme: string) =>
-  `${JSON.stringify(
-    {
-      theme,
-      keybindings: [],
-      views: { order: [], hidden: [], overrides: {} },
-      agent: {},
-    },
-    null,
-    2,
-  )}\n`;
+  `${JSON.stringify({ ...defaults, theme }, null, 2)}\n`;
 
 type Status = {
   dirty: boolean;
@@ -47,6 +39,14 @@ const useSettingsSchema = (ctx: UiContext) => {
         allowComments: false,
         enableSchemaRequest: false,
         schemas: [
+          {
+            uri: "riocomposer://schemas/workspace-settings.json",
+            fileMatch: [
+              "*/.riocomposer/settings.json",
+              "*/.riocomposer/settings.local.json",
+            ],
+            schema: settingsJsonSchema("workspace"),
+          },
           {
             uri: SCHEMA_URI,
             fileMatch: [MODEL_URI.toString()],

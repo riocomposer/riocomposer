@@ -31,6 +31,7 @@ describe("buildSettingsSchema", () => {
       "views",
       "agent",
       "mcp",
+      "timelineNamesWidth",
     ]);
   });
 

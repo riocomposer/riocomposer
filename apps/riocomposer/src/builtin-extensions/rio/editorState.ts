@@ -1,5 +1,6 @@
 import { frameAt } from "@riocomposer/timeline";
 import { useSyncExternalStore } from "react";
+import { defaults } from "../../common/settings";
 
 export type EditorSnapshot = {
   project?: string;
@@ -22,14 +23,19 @@ export type EditorSnapshot = {
 export type KeyRef = { clipId: string; param: string; index: number };
 
 const NAMES_KEY = "rio.timeline.namesWidth";
+export function clearLegacyWidth() {
+  try {
+    globalThis.localStorage?.removeItem(NAMES_KEY);
+  } catch {}
+}
 const clampNames = (width: number) =>
   Math.round(Math.min(480, Math.max(96, width)));
-const storedNamesWidth = (): number => {
+export const legacyNamesWidth = (): number | undefined => {
   try {
     const stored = Number(globalThis.localStorage?.getItem(NAMES_KEY));
-    return stored ? clampNames(stored) : 160;
+    return stored ? clampNames(stored) : undefined;
   } catch {
-    return 160;
+    return undefined;
   }
 };
 
@@ -47,7 +53,7 @@ class EditorState {
     duration: 0,
     fps: 30,
     openTracks: [],
-    namesWidth: storedNamesWidth(),
+    namesWidth: defaults.timelineNamesWidth,
   };
   private readonly listeners = new Set<() => void>();
   private clock?: { startedAt: number; from: number; raf: number };
@@ -154,9 +160,6 @@ class EditorState {
   setNamesWidth(width: number): void {
     const namesWidth = clampNames(width);
     if (namesWidth === this.snapshot.namesWidth) return;
-    try {
-      localStorage.setItem(NAMES_KEY, String(namesWidth));
-    } catch {}
     this.set({ namesWidth });
   }
 

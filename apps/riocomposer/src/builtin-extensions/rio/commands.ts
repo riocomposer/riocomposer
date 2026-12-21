@@ -108,9 +108,9 @@ export const registerRioCommands = (
       description:
         "The playhead (seconds), whether it is playing, and the selected clip.",
       execute: () => {
-        const { project, time, playing, selected, duration } =
+        const { project, time, playing, selected, duration, namesWidth } =
           editorState.get();
-        return { project, time, playing, selected, duration };
+        return { project, time, playing, selected, duration, namesWidth };
       },
     }),
     ctx.commands.register({

@@ -2,6 +2,8 @@ import {
   AGENT_BACKENDS,
   type AgentBackendId,
 } from "../../common/agentBackends";
+import type { Settings } from "../../common/settings";
+import { type Scope, settingsJsonSchema } from "../../common/settings";
 
 /**
  * The JSON Schema of `~/.riocomposer/settings.json`. Built from what is installed
@@ -51,7 +53,12 @@ const ICON = {
     'A lucide icon name, e.g. "server", "git-branch", "chart-line" (https://lucide.dev/icons).',
 };
 
-export const buildSettingsSchema = (input: SettingsSchemaInput): Schema => {
+export const buildSettingsSchema = (
+  input: SettingsSchemaInput,
+  scope: Scope = "user",
+): Schema => {
+  const schema = settingsJsonSchema(scope);
+  if (scope !== "user") return schema;
   const viewId = knownIds(input.views, "A widget id.");
 
   const piModels = input.models.filter((m) => (m.backend ?? "pi") === "pi");
@@ -85,14 +92,7 @@ export const buildSettingsSchema = (input: SettingsSchemaInput): Schema => {
     ]);
   }
   const model: Schema = {
-    type: "object",
-    description: 'pi\'s model (agent.backend "pi").',
-    required: ["provider", "id"],
-    additionalProperties: false,
-    properties: {
-      provider: { type: "string" },
-      id: { type: "string" },
-    },
+    description: "The provider and model used by pi.",
     ...(modelsByProvider.size > 0 && {
       anyOf: [...modelsByProvider].map(([provider, models]) => ({
         properties: {
@@ -106,169 +106,74 @@ export const buildSettingsSchema = (input: SettingsSchemaInput): Schema => {
     }),
   };
 
-  return {
-    $schema: "http://json-schema.org/draft-07/schema#",
-    type: "object",
-    additionalProperties: false,
-    properties: {
-      theme: {
-        ...oneOfIds(
-          input.themes.map((t) => ({ id: t.id, title: t.name })),
-          "Color theme.",
-        ),
-        default: "dark",
-      },
-      keybindings: {
-        type: "array",
-        description:
-          "Extra keybindings. They are registered after the defaults, so they win.",
-        items: {
-          type: "object",
-          required: ["key", "command"],
-          additionalProperties: false,
-          properties: {
-            key: {
-              type: "string",
-              description:
-                'e.g. "meta+k", "ctrl+shift+p", or a chord: "ctrl+k ctrl+c".',
-            },
-            command: oneOfIds(input.commands, "The command to run."),
-            args: { description: "Arguments passed to the command." },
-            when: {
-              type: "string",
-              description:
-                'Only when this holds, e.g. "focusedWidget == riocomposer.chat" or "focusedWidget == rio.viewport".',
-            },
-          },
-        },
-      },
-      views: {
-        type: "object",
-        description:
-          "Views are widgets, by id: order the left bar, keep a widget from being placed on its own, rename or re-icon it, and give it its own instructions for the agent.",
-        additionalProperties: false,
-        properties: {
-          order: {
-            type: "array",
-            description:
-              "Widget ids in the order the left bar shows them; others follow.",
-            uniqueItems: true,
-            items: viewId,
-          },
-          hidden: {
-            type: "array",
-            description:
-              "Widgets never placed in their part on their own; they can still be opened by hand.",
-            uniqueItems: true,
-            items: viewId,
-          },
-          overrides: {
-            type: "object",
-            description: "Changes to how a widget is presented, by id.",
-            propertyNames: viewId,
-            additionalProperties: {
-              type: "object",
-              additionalProperties: false,
-              properties: {
-                title: { type: "string" },
-                icon: ICON,
-                description: { type: "string" },
-                agentPrompt: {
-                  type: "string",
-                  description:
-                    "Instructions added to the agent's system prompt while this widget is on screen. Shown as a prompt tag in the chat.",
-                },
-              },
-            },
-          },
-        },
-      },
-      agent: {
-        type: "object",
-        additionalProperties: false,
-        properties: {
-          backend: {
-            type: "string",
-            description:
-              "Which agent runs the chats. The chat looks and works the same whichever it is; changing it reopens the chats.",
-            enum: AGENT_BACKENDS.map((b) => b.id),
-            markdownEnumDescriptions: AGENT_BACKENDS.map(
-              (b) => `${b.name}: ${b.description}`,
-            ),
-          },
-          cwd: {
-            type: "string",
-            description:
-              "The agent's working directory. Defaults to your home folder. Applies on restart.",
-          },
-          model,
-          thinkingLevel: { type: "string" },
-          endpoint: {
-            type: "object",
-            description:
-              "An Anthropic-compatible endpoint (such as a LiteLLM proxy) added to pi's own providers. Applies to new sessions.",
-            additionalProperties: false,
-            properties: {
-              baseUrl: {
-                type: "string",
-                description: "https://litellm.example.com",
-              },
-              token: {
-                type: "string",
-                pattern: "^\\$[A-Za-z_][A-Za-z0-9_]*$",
-                description:
-                  "The environment variable holding the token, as $NAME. Never the token itself.",
-              },
-            },
-          },
-          claudeCode: {
-            type: "object",
-            description: 'Claude Code (agent.backend "claude-code").',
-            additionalProperties: false,
-            properties: {
-              model: backendModel(
-                "claude-code",
-                "A model alias or id, e.g. opus, sonnet or claude-opus-5-5.",
-              ),
-              apiKey: {
-                type: "string",
-                pattern: "^\\$[A-Za-z_][A-Za-z0-9_]*$",
-                description:
-                  "An Anthropic API key, as the environment variable holding it ($NAME). Without it, your Claude Code login is used.",
-              },
-              executable: executable("claude"),
-            },
-          },
-          codex: {
-            type: "object",
-            description: 'Codex (agent.backend "codex").',
-            additionalProperties: false,
-            properties: {
-              model: backendModel("codex", "A Codex model id."),
-              executable: executable("codex"),
-            },
-          },
-        },
-      },
-      mcp: {
-        type: "object",
-        description:
-          "Lets agents outside Rio, such as Claude Code, run its commands over MCP. Connect one with `rio mcp` as its MCP server. Their changes still wait for your OK.",
-        additionalProperties: false,
-        properties: {
-          enabled: {
-            type: "boolean",
-            description:
-              "Serve MCP on 127.0.0.1. The address and a token are written to mcp.json in Riocomposer's home folder, readable only by you.",
-          },
-          port: {
-            type: "integer",
-            minimum: 0,
-            maximum: 65535,
-            description: "The port; 0 (the default) picks a free one.",
-          },
-        },
-      },
-    },
+  type Node<T> = {
+    properties: { [K in keyof T]-?: Node<NonNullable<T[K]>> };
+    items: T extends Array<infer Item> ? Node<Item> : never;
+    additionalProperties: T extends Record<string, infer Value>
+      ? Node<Value>
+      : never;
   };
+  const props = (schema as unknown as Node<Settings>).properties;
+  Object.assign(
+    props.theme,
+    oneOfIds(
+      input.themes.map((t) => ({ id: t.id, title: t.name })),
+      "Color theme.",
+    ),
+  );
+  const binding = props.keybindings.items.properties;
+  Object.assign(
+    binding.command,
+    oneOfIds(input.commands, "The command to run."),
+  );
+  Object.assign(binding.key, {
+    description: 'For example "meta+k" or a chord like "ctrl+k ctrl+c".',
+  });
+  Object.assign(binding.args, {
+    description: "Arguments passed to the command.",
+  });
+  Object.assign(binding.when, {
+    description: 'Only when this holds, e.g. "focusedWidget == rio.viewport".',
+  });
+  const views = props.views.properties;
+  Object.assign(views.order, {
+    items: viewId,
+    uniqueItems: true,
+    description: "Widget ids in left bar order. Other widgets follow.",
+  });
+  Object.assign(views.hidden, {
+    items: viewId,
+    uniqueItems: true,
+    description: "Widgets to open manually.",
+  });
+  Object.assign(views.overrides, { propertyNames: viewId });
+  Object.assign(views.overrides.additionalProperties.properties.icon, ICON);
+  Object.assign(views.overrides.additionalProperties.properties.agentPrompt, {
+    description: "Instructions for the agent while this widget is on screen.",
+  });
+  const agent = props.agent.properties;
+  Object.assign(agent.backend, {
+    markdownEnumDescriptions: AGENT_BACKENDS.map(
+      (b) => `${b.name}: ${b.description}`,
+    ),
+  });
+  Object.assign(agent.model, model);
+  Object.assign(agent.cwd, {
+    description: "Working directory for the agent. Applies on restart.",
+  });
+  Object.assign(agent.endpoint.properties.token, {
+    description: "Environment variable holding the token, as $NAME.",
+  });
+  Object.assign(agent.claudeCode.properties.apiKey, {
+    description: "Anthropic API key environment variable, as $NAME.",
+  });
+  for (const [key, backend, binary] of [
+    ["claudeCode", "claude-code", "claude"],
+    ["codex", "codex", "codex"],
+  ] as const) {
+    const options = agent[key].properties;
+    Object.assign(options.model, backendModel(backend, "Model id."));
+    Object.assign(options.executable, executable(binary));
+  }
+  return schema;
 };

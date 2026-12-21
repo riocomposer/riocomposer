@@ -30,7 +30,9 @@ import {
   type TimelineOp,
   timelineDuration,
 } from "@riocomposer/timeline";
+import { columnWidth } from "../../common/settings";
 import { rioHostCommands } from "./hostCommands";
+import { ApplicationMemory, WorkspaceMemory } from "./persistence";
 import {
   type CompositionView,
   type ExportStatus,
@@ -132,7 +134,11 @@ export class RioHost {
   private exportStatus?: ExportStatus;
   private exportAbort?: AbortController;
 
-  constructor(private readonly ctx: HostContext) {}
+  private application: ApplicationMemory;
+  private memory?: WorkspaceMemory;
+  constructor(private readonly ctx: HostContext) {
+    this.application = new ApplicationMemory(ctx.paths.riocomposerHome);
+  }
 
   /** Runs one change at a time, so a file event never interleaves with an operation. */
   private serial<T>(work: () => Promise<T>): Promise<T> {
@@ -142,10 +148,12 @@ export class RioHost {
   }
 
   async start(): Promise<void> {
+    await this.application.load({
+      lastWorkspace: await this.ctx.storage.get("last"),
+      recentWorkspaces: await this.ctx.storage.get("recent"),
+    });
     const arg = this.ctx.launch.args.find((a) => a.startsWith("--workspace="));
-    const path =
-      arg?.slice("--workspace=".length) ??
-      (await this.ctx.storage.get<string>("last"));
+    const path = arg?.slice("--workspace=".length) ?? this.application.last;
     if (!path) return;
     try {
       await this.openRoot(path, Boolean(arg));
@@ -155,6 +163,7 @@ export class RioHost {
   }
 
   dispose(): void {
+    this.memory?.dispose();
     this.watcher?.dispose();
     clearTimeout(this.refreshTimer);
   }
@@ -173,6 +182,7 @@ export class RioHost {
         `${path} is not a Rio workspace (there is no rio.workspace.json in it or above it). Create one with rio.newWorkspace.`,
       );
     }
+    this.memory?.dispose();
     this.watcher?.dispose();
     this.projects.clear();
     this.ws = await loadWorkspace(root, {
@@ -181,19 +191,29 @@ export class RioHost {
     this.workspaceFiles = undefined;
     // The JSON schemas editors check the files against follow this Rio's formats.
     await writeSchemas(root).catch(() => undefined);
+    this.memory = await WorkspaceMemory.open(
+      root,
+      this.ctx.paths.riocomposerHome,
+      () => this.changed(),
+    );
+    const remembered = this.memory.selected;
     const inside = start.slice(root.length + 1).split(sep);
     this.selected =
       inside[0] === "projects" &&
       inside[1] &&
       this.ws.projects.includes(inside[1])
         ? inside[1]
-        : this.ws.projects[0];
+        : remembered && this.ws.projects.includes(remembered)
+          ? remembered
+          : this.ws.projects[0];
+    await this.memory.save({ selectedProject: this.selected });
     await this.summarize();
     this.watcher = this.ctx.fs.watch(
       root,
       (change) => {
         if (
           change.path.includes(`${sep}.rio${sep}`) ||
+          change.path.includes(`${sep}.riocomposer${sep}`) ||
           change.path.includes(`${sep}.git${sep}`)
         )
           return;
@@ -205,11 +225,7 @@ export class RioHost {
       },
       { recursive: true },
     );
-    await this.ctx.storage.set("last", root);
-    const recent = (
-      (await this.ctx.storage.get<string[]>("recent")) ?? []
-    ).filter((r) => r !== root);
-    await this.ctx.storage.set("recent", [root, ...recent].slice(0, 10));
+    await this.application.remember(root);
     if (!fromLaunch) this.changed();
   }
 
@@ -359,8 +375,10 @@ export class RioHost {
         if (!file.broken) file.written = text;
       }
     }
-    if (this.selected && !this.ws.projects.includes(this.selected))
+    if (!this.selected || !this.ws.projects.includes(this.selected)) {
       this.selected = this.ws.projects[0];
+      await this.memory?.save({ selectedProject: this.selected });
+    }
     const result = await this.summarize();
     this.changed();
     return result;
@@ -458,6 +476,8 @@ export class RioHost {
         ...(this.summaries.get(name) ?? { errors: 0, warnings: 0 }),
       })),
       selected: this.selected,
+      namesWidth: this.memory?.namesWidth,
+      defaultNamesWidth: this.memory?.inspect("timelineNamesWidth").effective,
       recent: [],
       diagnostics: ws?.diagnostics ?? [],
       export: this.exportStatus,
@@ -498,8 +518,19 @@ export class RioHost {
   } = {
     state: async () => ({
       ...this.stateView(),
-      recent: (await this.ctx.storage.get<string[]>("recent")) ?? [],
+      recent: this.application.recent,
     }),
+    saveNamesWidth: (root, width) =>
+      this.serial(async () => {
+        if (root !== this.ws?.root) return;
+        await this.memory?.save({
+          timeline:
+            width === undefined
+              ? undefined
+              : { namesWidth: columnWidth.parse(width) },
+        });
+        this.changed();
+      }),
     open: (path) =>
       this.serial(async () => {
         await this.openRoot(path);
@@ -521,6 +552,7 @@ export class RioHost {
         await createProject(ws.root, name, options);
         this.ws = await loadWorkspace(ws.root, ws.options);
         this.selected = name;
+        await this.memory?.save({ selectedProject: name });
         await this.summarize();
         this.changed();
         return this.stateView();
@@ -529,6 +561,7 @@ export class RioHost {
       this.serial(async () => {
         await this.projectState(name);
         this.selected = name;
+        await this.memory?.save({ selectedProject: name });
         this.changed();
         return this.stateView();
       }),
